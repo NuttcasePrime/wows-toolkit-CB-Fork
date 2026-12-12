@@ -7,8 +7,8 @@ UPDATE replay_record SET self_pr = NULL
 WHERE self_pr IS NOT NULL AND arena_id IN (
   SELECT arena_id FROM indexed_match
   WHERE NOT (
-    game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle')
-    OR (game_type = '' AND match_group IN ('pvp', 'ranked'))
+    game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle')
+    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))
   )
 );
 
@@ -16,7 +16,7 @@ UPDATE indexed_vehicle SET pr = NULL
 WHERE pr IS NOT NULL AND arena_id IN (
   SELECT arena_id FROM indexed_match
   WHERE NOT (
-    game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle')
-    OR (game_type = '' AND match_group IN ('pvp', 'ranked'))
+    game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle')
+    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))
   )
 );
