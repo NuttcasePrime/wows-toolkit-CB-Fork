@@ -31,6 +31,7 @@ use wows_replay_insights::battle_report::RibbonResult;
 use wows_replay_insights::battle_report::TranslatedBuild;
 use wows_replay_insights::match_contribution::MatchContributionResult;
 use wows_replay_insights::personal_rating::PersonalRatingData;
+use wows_replay_insights::personal_rating::PersonalRatingTables;
 use wows_replay_insights::personal_rating::PersonalRatingResult;
 use wows_replay_insights::personal_rating::rate_single_battle;
 use wows_replays::Rc as ReplayRc;
@@ -601,13 +602,14 @@ impl ReplayReportModel {
     /// -- so an export from such a tab carries no ratings until it is
     /// reopened. Startup loads the table before any replay can be opened, so
     /// that window is not one a user meets.
-    pub fn populate_personal_ratings(&mut self, pr_data: &PersonalRatingData) {
+    pub fn populate_personal_ratings(&mut self, tables: &PersonalRatingTables) {
         let is_win = matches!(self.battle_result, Some(BattleResult::Win(_)));
 
         for row in &mut self.rows {
             if row.personal_rating.is_some() || !row.rating_scope.is_rated() {
                 continue;
             }
+            let Some(pr_data) = tables.for_scope(row.rating_scope) else { continue };
             let Some(ship_id) = row.ship_id else {
                 continue;
             };
@@ -1347,8 +1349,9 @@ mod tests {
         );
         let mut pr_data = PersonalRatingData::new();
         pr_data.load(ExpectedValuesData { time: 0, data: expected });
+        let tables = PersonalRatingTables { random: Some(pr_data.clone()), ranked: Some(pr_data.clone()), clan: Some(pr_data) };
 
-        model.populate_personal_ratings(&pr_data);
+        model.populate_personal_ratings(&tables);
         model
     }
 
@@ -1370,7 +1373,7 @@ mod tests {
     }
 
     #[test]
-    fn only_random_and_ranked_battles_are_rated() {
+    fn each_rated_battle_mode_uses_its_own_expected_values() {
         let rated = |game_type: &str, match_group: &str| {
             let model = model_rated_as(game_type, match_group);
             let self_row = model.rows.iter().find(|r| r.is_self).expect("self row present");
@@ -1409,7 +1412,7 @@ mod tests {
         // Unloaded PR data would make `calculate_pr` return `None` for any
         // fresh computation, so a non-None result here proves the
         // already-computed row was left alone rather than recomputed.
-        model.populate_personal_ratings(&PersonalRatingData::new());
+        model.populate_personal_ratings(&PersonalRatingTables::default());
 
         assert_eq!(model.rows[0].personal_rating.as_ref().map(|pr| pr.pr), Some(999.0));
     }
