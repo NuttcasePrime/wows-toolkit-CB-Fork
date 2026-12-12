@@ -101,7 +101,8 @@ def fetch_account(base_url: str, application_id: str, account_id: int,
 
 
 def aggregate(accounts: list[int], base_url: str, application_id: str,
-              timeout: float, retries: int, delay: float) -> tuple[dict, dict]:
+              timeout: float, retries: int, delay: float,
+              min_battles_per_ship: int) -> tuple[dict, dict]:
     # mode -> ship -> [battles, damage, frags, wins, losses, draws]
     totals = {mode: defaultdict(lambda: [0, 0, 0, 0, 0, 0]) for mode in MODES}
     successful = 0
@@ -149,9 +150,13 @@ def aggregate(accounts: list[int], base_url: str, application_id: str,
     for mode, ships in totals.items():
         data = {}
         total_battles = 0
+        below_threshold = 0
         for ship_id, values in ships.items():
             battles, damage, frags, wins, _losses, _draws = values
             total_battles += battles
+            if battles < min_battles_per_ship:
+                below_threshold += 1
+                continue
             if battles:
                 data[ship_id] = {
                     "average_damage_dealt": damage / battles,
@@ -161,6 +166,7 @@ def aggregate(accounts: list[int], base_url: str, application_id: str,
         tables[mode] = {"time": generated_at, "data": data}
         metadata["modes"][mode] = {
             "ships_with_values": len(data),
+            "ships_below_threshold": below_threshold,
             "sample_battles": total_battles,
         }
     return tables, metadata
@@ -189,7 +195,7 @@ def main() -> int:
     accounts = read_account_ids(args.accounts_file)
     tables, metadata = aggregate(
         accounts, API_HOSTS[args.region], args.application_id,
-        args.timeout, args.retries, args.delay,
+        args.timeout, args.retries, args.delay, args.min_battles_per_ship,
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     metadata["region"] = args.region
@@ -197,18 +203,9 @@ def main() -> int:
     metadata["min_battles_per_ship"] = args.min_battles_per_ship
 
     for mode, table in tables.items():
-        table["data"] = {
-            ship_id: values for ship_id, values in table["data"].items()
-            if sum(1 for _ in (ship_id,)) and values
-        }
-        # The battle threshold is applied to the raw pooled counts before
-        # output; retain it in the metadata so a generated table is auditable.
-        # Counts are kept separately in aggregate metadata, not in the PR JSON.
-        # Recompute a conservative availability threshold from total sample size
-        # is intentionally avoided; use --min-battles-per-ship in aggregate().
         target = args.output_dir / f"expected_values_{mode}.json"
         temporary = target.with_suffix(target.suffix + ".tmp")
-        temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
+        temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\\n", encoding="utf-8")
         temporary.replace(target)
     meta_path = args.output_dir / "expected_values_metadata.json"
     temporary = meta_path.with_suffix(meta_path.suffix + ".tmp")
