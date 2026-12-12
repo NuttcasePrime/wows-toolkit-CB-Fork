@@ -29,8 +29,8 @@ use wows_toolkit_viewmodel::index_rows::IndexContext;
 use wows_toolkit_viewmodel::index_rows::apply_sniper_flags;
 use wows_toolkit_viewmodel::index_rows::map_rows;
 use wows_toolkit_viewmodel::index_rows::pr_repairs;
-use wows_toolkit_viewmodel::index_rows::rateable_match_contribution;
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::player_tracker::record::BattleRoster;
 use wows_toolkit_viewmodel::player_tracker::store as tracker_store;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -264,7 +264,7 @@ pub fn index_one(
     pool: &SqlitePool,
     path: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     session_games: &SessionGames,
     source_id: SourceId,
     indexed_at: Timestamp,
@@ -295,7 +295,7 @@ fn store_read(
     path: &Path,
     battle: IndexableBattle,
     session: SessionRead<'_>,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     source_id: SourceId,
     indexed_at: Timestamp,
     mode: IndexWriteMode,
@@ -337,7 +337,7 @@ pub fn index_parsed(
     pool: &SqlitePool,
     path: &Path,
     battle: IndexableBattle,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     source_id: SourceId,
     indexed_at: Timestamp,
     mode: IndexWriteMode,
@@ -369,15 +369,13 @@ struct StoredReplay<'a> {
 async fn store_battle(
     pool: &SqlitePool,
     mut battle: IndexableBattle,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     stored: &StoredReplay<'_>,
 ) -> Result<(), IndexOneError> {
     if let Some(table) = personal_rating {
-        battle.normalized.populate_personal_ratings(table);
+        battle.normalized.populate_personal_ratings_with_tables(table);
         // An unloaded table rates nobody, and its revision would mark the rows rated.
-        if table.is_loaded() {
-            battle.normalized.populate_match_contribution(table);
-        }
+        battle.normalized.populate_match_contribution_with_tables(table);
     }
 
     let context = IndexContext {
@@ -462,7 +460,7 @@ pub fn build_index(
     source_id: SourceId,
     root: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     mode: IndexMode,
     report: impl Fn(IndexProgress),
@@ -497,7 +495,7 @@ pub fn build_folder_index(
     source_id: SourceId,
     folder: &ReplayFolder,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     mode: IndexMode,
     report: impl Fn(IndexProgress),
@@ -505,7 +503,7 @@ pub fn build_folder_index(
 ) -> Result<IndexProgress, IndexError> {
     // What is already in, so a second run costs a directory listing rather than
     // a re-parse of every replay in it.
-    let rateable_mc = rateable_match_contribution(personal_rating);
+    let rateable_mc = personal_rating.filter(|tables| tables.has_any_loaded()).map(|_| MatchContributionVersion::CURRENT);
     let indexed: std::collections::HashSet<String> = match mode {
         IndexMode::FillGaps => {
             runtime.block_on(query::record_paths_in_source(pool, source_id, rateable_mc)).unwrap_or_default()
@@ -676,7 +674,7 @@ pub fn reindex_replays(
     replays: &[ScopedReplay],
     write_mode: IndexWriteMode,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     report: impl Fn(IndexProgress),
 ) -> Result<IndexProgress, ScopeSourceError> {
@@ -794,7 +792,7 @@ mod tests {
     async fn store_rated_battle(
         pool: &SqlitePool,
         path: &Path,
-        personal_rating: Option<&PersonalRatingData>,
+        personal_rating: Option<&PersonalRatingTables>,
     ) -> SourceId {
         let now = Timestamp::now();
         let source = query::ensure_default_source(pool, Path::new("G:/wows/replays"), now)
