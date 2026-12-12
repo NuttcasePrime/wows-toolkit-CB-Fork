@@ -1111,7 +1111,7 @@ const CLEAR_NON_RANDOM_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = N
        AND pr IS NOT NULL \
        AND arena_id IN (SELECT arena_id FROM indexed_match \
          WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
-                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan')))";
+                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
 
 /// Marks the rows under a completely scanned `root` as handled by the current
 /// parser, so a replay that could not be reparsed does not start the scan again.
