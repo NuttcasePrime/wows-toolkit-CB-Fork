@@ -26,7 +26,7 @@ Example:
 
 ```sh
 export WOWS_APPLICATION_ID="your-public-wargaming-application-id"
-python scripts/generate_mode_expected_values.py --region na --accounts-file account_ids_na.txt --output-dir generated-expected-values
+python scripts/generate_mode_expected_values.py --accounts-file account_ids_na.txt --output-dir generated-expected-values/na
 ```
 
 The account file contains one numeric account ID per line. Blank lines and lines
