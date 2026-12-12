@@ -1100,13 +1100,13 @@ const CLEAR_UNRATED_MC_OF_RECORD: &str = "UPDATE indexed_vehicle SET mc = NULL, 
 
 /// Clears stored PR figures only for battles to which no rating applies.
 /// Random, Ranked, and Clan Battles each have their own expected-values table.
-const CLEAR_NON_RANDOM_PR_OF_RECORD: &str = "UPDATE replay_record SET self_pr = NULL \
+const CLEAR_UNRATED_PR_OF_RECORD: &str = "UPDATE replay_record SET self_pr = NULL \
      WHERE source_id = ?1 AND replay_path = ?2 AND self_pr IS NOT NULL \
        AND EXISTS (SELECT 1 FROM indexed_match WHERE arena_id = replay_record.arena_id \
          AND NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
                   OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
 
-const CLEAR_NON_RANDOM_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = NULL \
+const CLEAR_UNRATED_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = NULL \
      WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
        AND pr IS NOT NULL \
        AND arena_id IN (SELECT arena_id FROM indexed_match \
@@ -1129,8 +1129,8 @@ pub async fn mark_replay_records_current(
     let mut tx = pool.begin().await?;
     for path in stale {
         sqlx::query(CLEAR_UNRATED_MC_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
-        sqlx::query(CLEAR_NON_RANDOM_PR_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
-        sqlx::query(CLEAR_NON_RANDOM_PR_OF_VEHICLES).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_UNRATED_PR_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_UNRATED_PR_OF_VEHICLES).bind(source.0).bind(&path).execute(&mut *tx).await?;
         if let Some(version) = rateable_mc {
             sqlx::query(
                 "UPDATE indexed_vehicle SET mc_version = ?1 \
