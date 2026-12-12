@@ -933,27 +933,31 @@ mod tests {
         battle
     }
 
-    /// MC is rated for Random and Ranked battles only, read from `gameType`,
+    /// MC is rated from the matching mode table, read from `gameType`,
     /// or from `matchGroup` in a replay too old to carry one.
     #[test]
-    fn match_contribution_is_rated_only_for_random_and_ranked_battles() {
+    fn match_contribution_uses_the_matching_mode_table() {
         let cases = [
             ("RandomBattle", "pvp", true),
             ("RankedBattle", "ranked", true),
             ("", "ranked", true),
             ("CooperativeBattle", "cooperative", false),
             ("PVEBattle", "pve", false),
-            ("ClanBattle", "clan", false),
+            ("ClanBattle", "clan", true),
             ("EventBattle", "event", false),
             ("BrawlBattle", "brawl", false),
             ("TrainingBattle", "training", false),
             ("", "cooperative", false),
         ];
-        let table = expected_values(100.0);
+        let tables = PersonalRatingTables {
+            random: Some(expected_values(100.0)),
+            ranked: Some(expected_values(100.0)),
+            clan: Some(expected_values(100.0)),
+        };
 
         for (game_type, match_group, rated) in cases {
             let mut normalized = battle_of_type(game_type, match_group).normalized;
-            normalized.populate_match_contribution(&table);
+            assert!(normalized.populate_match_contribution_with_tables(&tables) || !rated);
 
             let own = normalized.players.iter().find(|player| player.is_self).expect("the report has a self player");
             assert_eq!(own.match_contribution.is_some(), rated, "{game_type:?} in {match_group:?}");
@@ -977,8 +981,8 @@ mod tests {
         runtime().block_on(async {
             let pool = wows_toolkit_config::test_pool().await;
             let path = Path::new("G:/wows/replays/coop.wowsreplay");
-            let table = expected_values(100.0);
-            let source = store_rated_battle(&pool, path, Some(&table)).await;
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let source = store_rated_battle(&pool, path, Some(&tables)).await;
             let rated = listed_match_contribution(&pool, source, path).await;
             assert!(rated.is_some(), "the Random battle was rated");
 
@@ -991,7 +995,7 @@ mod tests {
                 indexed_at: Timestamp::now(),
                 mode: IndexWriteMode::Incremental,
             };
-            store_battle(&pool, unrated, Some(&table), &stored).await.expect("the battle is written");
+            store_battle(&pool, unrated, Some(&tables), &stored).await.expect("the battle is written");
 
             assert_eq!(listed_match_contribution(&pool, source, path).await, None);
         });
