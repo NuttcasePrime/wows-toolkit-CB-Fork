@@ -69,6 +69,11 @@ impl RatingScope {
         matches!(self, Self::Rated(_))
     }
 
+    /// Whether the Random expected-values table is valid for this battle.
+    pub const fn is_random(self) -> bool {
+        matches!(self, Self::Rated(RatedBattle::Random))
+    }
+
     /// Whether this battle belongs in the existing Random and Ranked totals.
     pub const fn is_random_or_ranked(self) -> bool {
         matches!(self, Self::Rated(RatedBattle::Random | RatedBattle::Ranked))
@@ -167,6 +172,9 @@ mod tests {
         let clan = RatingScope::Rated(RatedBattle::Clan);
         assert!(clan.is_rated());
         assert!(!clan.is_random_or_ranked());
+        assert!(!clan.is_random());
+        assert!(RatingScope::Rated(RatedBattle::Random).is_random());
+        assert!(!RatingScope::Rated(RatedBattle::Ranked).is_random());
         assert!(RatingScope::Rated(RatedBattle::Random).is_random_or_ranked());
         assert!(RatingScope::Rated(RatedBattle::Ranked).is_random_or_ranked());
         assert!(!RatingScope::Unrated.is_random_or_ranked());
