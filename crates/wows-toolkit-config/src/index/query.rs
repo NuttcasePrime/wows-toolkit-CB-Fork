@@ -1135,7 +1135,10 @@ pub async fn mark_replay_records_current(
             sqlx::query(
                 "UPDATE indexed_vehicle SET mc_version = ?1 \
                  WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?2 AND replay_path = ?3) \
-                   AND (mc_version IS NULL OR mc_version < ?1)",
+                   AND (mc_version IS NULL OR mc_version < ?1) \
+                   AND (mc IS NOT NULL OR arena_id IN (SELECT arena_id FROM indexed_match \
+                     WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                                OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan')))))",
             )
             .bind(i64::from(version.0))
             .bind(source.0)
