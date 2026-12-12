@@ -57,7 +57,7 @@ use wows_toolkit_replay_data::replay_dir::MissingBuild;
 use wows_toolkit_viewmodel::formatting::relative_age_text;
 use wows_toolkit_viewmodel::listing_row::listed_date_time;
 use wows_toolkit_viewmodel::personal_rating::BattleRating;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::replay_export::FlattenedVehicle;
 use wows_toolkit_viewmodel::replay_export::Match as ExportedMatch;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -684,7 +684,7 @@ fn edited_model(model: &ReplayReportModel, edit: impl FnOnce(&mut ReplayReportMo
 pub struct PanelSetup {
     pub path: PathBuf,
     pub columns: Vec<ReplayColumn>,
-    pub personal_rating: Option<Arc<PersonalRatingData>>,
+    pub personal_rating: Option<Arc<PersonalRatingTables>>,
 }
 
 /// One open replay.
@@ -699,7 +699,7 @@ pub fn ReplayPanel(
     columns: Option<Signal<Vec<ReplayColumn>, LocalStorage>>,
     /// The rating table, when it arrives after the panel opens.
     #[prop(into, optional)]
-    personal_rating: Option<Signal<Option<Arc<PersonalRatingData>>, LocalStorage>>,
+    personal_rating: Option<Signal<Option<Arc<PersonalRatingTables>>, LocalStorage>>,
 ) -> impl IntoView {
     install_stylesheet(SHEET, CSS);
     let services = Services::current();
@@ -1014,7 +1014,7 @@ struct ApplyCx {
     /// The recording added for this read, dropped again if the read fails.
     trial: Option<PathBuf>,
     columns_now: StoredValue<Vec<ReplayColumn>>,
-    rating_now: StoredValue<Option<Arc<PersonalRatingData>>>,
+    rating_now: StoredValue<Option<Arc<PersonalRatingTables>>>,
     events: StoredValue<PanelEvents, LocalStorage>,
     shell: Shell,
     cause: Option<ReparseCause>,
@@ -1098,7 +1098,7 @@ fn announce_read(events: StoredValue<PanelEvents, LocalStorage>) {
 }
 
 /// Builds the loaded state from a parse.
-fn loaded_state(parsed: ParsedReplay, columns: Vec<ReplayColumn>, rating: Option<Arc<PersonalRatingData>>) -> Loaded {
+fn loaded_state(parsed: ParsedReplay, columns: Vec<ReplayColumn>, rating: Option<Arc<PersonalRatingTables>>) -> Loaded {
     let ParsedReplay {
         mut model,
         export,
