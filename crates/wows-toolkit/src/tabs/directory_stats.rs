@@ -340,7 +340,7 @@ fn load_personal_rating(services: Services, table: RwSignal<Option<Arc<PersonalR
         .on_tokio(async move { wows_toolkit_services::personal_rating::load_refreshed(USER_AGENT, &proxy).await });
     spawn_local(async move {
         match loading.await {
-            Ok(loaded) => table.set(loaded.map(Arc::new)),
+            Ok(loaded) => table.set(loaded.and_then(|tables| tables.random().cloned()).map(Arc::new)),
             Err(error) => tracing::warn!("directory stats: the personal rating table was not loaded: {error}"),
         }
     });
