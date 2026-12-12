@@ -108,7 +108,7 @@ pub fn match_group_display_name(match_group: &str) -> &str {
         "pvp" => "Random",
         "ranked" => "Ranked",
         "cooperative" => "Co-op",
-        "clan" => "Clan Battle",
+        "clan" => "Clan Battles",
         "brawl" => "Brawl",
         "event" => "Event",
         "pve" => "PvE",
