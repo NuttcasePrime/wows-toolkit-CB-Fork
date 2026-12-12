@@ -21,6 +21,7 @@ use wowsunpack::rating_scope::RatedBattle;
 use wowsunpack::rating_scope::RatingScope;
 
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 
 use crate::fire_chance::FireChance;
 use crate::fire_chance::FireChanceNames;
