@@ -1088,9 +1088,9 @@ pub async fn has_stale_replay_records(
 
 /// Clears the stored MC of the arena of record (`?1` source, `?2` path) when
 /// the battle is one no rating applies to. The predicate mirrors
-/// `RatingScope::of_battle` as migration `020_unrated_battle_mc.sql` does: a
-/// `game_type` decides, and an empty one falls back to the match group. A test
-/// in `tests/index_pr_repair.rs` checks it against the classifier.
+/// `RatingScope::of_battle`: a `game_type` decides, and an empty one falls
+/// back to the match group. The historical migration retains its original
+/// Random/Ranked-only classification; this predicate follows the current scope.
 const CLEAR_UNRATED_MC_OF_RECORD: &str = "UPDATE indexed_vehicle SET mc = NULL, mc_torpedoes_observed = 0 \
      WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
        AND (mc IS NOT NULL OR mc_torpedoes_observed <> 0) \
