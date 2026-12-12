@@ -29,7 +29,6 @@ use wows_toolkit_viewmodel::index_rows::IndexContext;
 use wows_toolkit_viewmodel::index_rows::apply_sniper_flags;
 use wows_toolkit_viewmodel::index_rows::map_rows;
 use wows_toolkit_viewmodel::index_rows::pr_repairs;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::player_tracker::record::BattleRoster;
 use wows_toolkit_viewmodel::player_tracker::store as tracker_store;
@@ -740,6 +739,7 @@ pub fn reindex_replays(
 
 #[cfg(test)]
 mod tests {
+    use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
     use wows_replays::analyzer::battle_controller::BattleResult;
     use wows_replays::types::ArenaId;
     use wows_replays::types::GameParamId;
