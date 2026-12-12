@@ -209,7 +209,7 @@ def main() -> int:
                      "; provide a broader sample with battles in every requested mode")
 
     for mode, table in tables.items():
-        target = args.output_dir / f"expected_values_{args.region}_{mode}.json"
+        filename_mode = "clan_battles" if mode == "clan" else mode\n        target = args.output_dir / f"expected_values_{args.region}_{filename_mode}.json"
         temporary = target.with_suffix(target.suffix + ".tmp")
         temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
         temporary.replace(target)
