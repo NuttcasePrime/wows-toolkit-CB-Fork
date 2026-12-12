@@ -30,11 +30,11 @@ python scripts/generate_mode_expected_values.py --region na --accounts-file acco
 ```
 
 The account file contains one numeric account ID per line. Blank lines and lines
-beginning with `#` are ignored. The script writes:
+beginning with `#` are ignored. The script defaults to NA when `--region` is omitted. Region is also embedded in each filename, so datasets cannot silently overwrite one another. The script writes:
 
-- `expected_values_ranked.json`
-- `expected_values_clan.json`
-- `expected_values_metadata.json`
+- `expected_values_na_ranked.json`
+- `expected_values_na_clan.json`
+- `expected_values_na_metadata.json`
 
 The data files use the same `time` / `data` JSON shape consumed by the PR calculation.
 Metadata records the API region, sample size, input file hash, generated time and per-mode
