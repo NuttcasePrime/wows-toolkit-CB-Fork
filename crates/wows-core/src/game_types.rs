@@ -3699,9 +3699,9 @@ pub struct MatchContributionVersion(pub u32);
 
 impl MatchContributionVersion {
     /// The revision `wows_replay_insights::match_contribution` computes. Raise it
-    /// with any change to that formula that alters the rating a battle gets,
-    /// so stored ratings from the older formula are recomputed.
-    pub const CURRENT: MatchContributionVersion = MatchContributionVersion(6);
+    /// with any change to that formula or its rated battle scopes, so stored
+    /// ratings from the older revision are recomputed.
+    pub const CURRENT: MatchContributionVersion = MatchContributionVersion(7);
 }
 
 #[cfg(test)]
