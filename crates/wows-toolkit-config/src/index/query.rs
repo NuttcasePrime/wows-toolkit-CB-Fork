@@ -1116,9 +1116,9 @@ const CLEAR_NON_RANDOM_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = N
 /// Marks the rows under a completely scanned `root` as handled by the current
 /// parser, so a replay that could not be reparsed does not start the scan again.
 ///
-/// Under `rateable_mc` the roster rows of those replays' arenas are stamped
-/// with that MC revision too, keeping whatever `mc` they hold, except in a
-/// battle MC does not apply to, whose `mc` is cleared whatever the revision.
+/// Under `rateable_mc`, rows that already carry MC are stamped with that
+/// revision. Unrated battles are stamped after their MC is cleared; rated rows
+/// with no MC stay stale so a later-arriving mode table can rate them.
 pub async fn mark_replay_records_current(
     pool: &SqlitePool,
     source: SourceId,
