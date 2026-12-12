@@ -498,7 +498,7 @@ fn accumulated_points(
             let mut counted = 0u32;
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_random())
+                .filter(|game| game.rating_scope().is_random_or_ranked())
                 .filter_map(|game| {
                     sum += stat.tally(game)?;
                     counted += 1;
