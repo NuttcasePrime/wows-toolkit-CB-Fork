@@ -2,8 +2,8 @@
 //!
 //! Personal rating compares a battle against wows-numbers expected values,
 //! which are built from Random battle statistics. Ranked plays to the same
-//! rules and ships. Every other battle type changes the opponents, the ships
-//! or the objective, so a rating against those values says nothing there.
+//! rules and ships. Clan battles use the same reference for comparison, but
+//! remain a separate scope so their results do not enter Random or Ranked totals.
 
 use crate::game_types::BattleType;
 use crate::recognized::Recognized;
@@ -20,6 +20,7 @@ pub enum RatingScope {
 pub enum RatedBattle {
     Random,
     Ranked,
+    Clan,
 }
 
 impl RatingScope {
@@ -38,6 +39,7 @@ impl RatingScope {
         match battle_type {
             BattleType::Random => Self::Rated(RatedBattle::Random),
             BattleType::Ranked | BattleType::OldRanked => Self::Rated(RatedBattle::Ranked),
+            BattleType::Clan => Self::Rated(RatedBattle::Clan),
             BattleType::Standard
             | BattleType::Single
             | BattleType::Study
@@ -46,7 +48,6 @@ impl RatingScope {
             | BattleType::IntroMission
             | BattleType::Club
             | BattleType::Pve
-            | BattleType::Clan
             | BattleType::Event
             | BattleType::Brawl => Self::Unrated,
         }
@@ -59,12 +60,18 @@ impl RatingScope {
         match match_group {
             "pvp" => Self::Rated(RatedBattle::Random),
             "ranked" => Self::Rated(RatedBattle::Ranked),
+            "clan" => Self::Rated(RatedBattle::Clan),
             _ => Self::Unrated,
         }
     }
 
     pub const fn is_rated(self) -> bool {
         matches!(self, Self::Rated(_))
+    }
+
+    /// Whether this battle belongs in the existing Random and Ranked totals.
+    pub const fn is_random_or_ranked(self) -> bool {
+        matches!(self, Self::Rated(RatedBattle::Random | RatedBattle::Ranked))
     }
 }
 
@@ -109,7 +116,7 @@ mod tests {
                 (BattleType::IntroMission, RatingScope::Unrated),
                 (BattleType::Club, RatingScope::Unrated),
                 (BattleType::Pve, RatingScope::Unrated),
-                (BattleType::Clan, RatingScope::Unrated),
+                (BattleType::Clan, RatingScope::Rated(RatedBattle::Clan)),
                 (BattleType::Event, RatingScope::Unrated),
                 (BattleType::Brawl, RatingScope::Unrated),
             ]
@@ -120,7 +127,8 @@ mod tests {
     fn match_groups_classify_old_replays() {
         assert_eq!(RatingScope::of_match_group("pvp"), RatingScope::Rated(RatedBattle::Random));
         assert_eq!(RatingScope::of_match_group("ranked"), RatingScope::Rated(RatedBattle::Ranked));
-        for group in ["cooperative", "pve", "clan", "brawl", "event", "training", ""] {
+        assert_eq!(RatingScope::of_match_group("clan"), RatingScope::Rated(RatedBattle::Clan));
+        for group in ["cooperative", "pve", "brawl", "event", "training", ""] {
             assert_eq!(RatingScope::of_match_group(group), RatingScope::Unrated, "{group}");
         }
     }
@@ -132,6 +140,9 @@ mod tests {
 
         let ranked = BattleType::from_value("RankedBattle", Version::default());
         assert_eq!(RatingScope::of_battle(&ranked, "ranked"), RatingScope::Rated(RatedBattle::Ranked));
+
+        let clan = BattleType::from_value("ClanBattle", Version::default());
+        assert_eq!(RatingScope::of_battle(&clan, "clan"), RatingScope::Rated(RatedBattle::Clan));
     }
 
     #[test]
@@ -139,6 +150,7 @@ mod tests {
         let absent = BattleType::from_value("", Version::default());
         assert_eq!(RatingScope::of_battle(&absent, "pvp"), RatingScope::Rated(RatedBattle::Random));
         assert_eq!(RatingScope::of_battle(&absent, "ranked"), RatingScope::Rated(RatedBattle::Ranked));
+        assert_eq!(RatingScope::of_battle(&absent, "clan"), RatingScope::Rated(RatedBattle::Clan));
         assert_eq!(RatingScope::of_battle(&absent, "pve"), RatingScope::Unrated);
         assert_eq!(RatingScope::of_battle(&absent, ""), RatingScope::Unrated);
     }
@@ -148,5 +160,15 @@ mod tests {
         let future = BattleType::from_value("FutureBattle", Version::default());
         assert_eq!(RatingScope::of_battle(&future, "pvp"), RatingScope::Unrated);
         assert_eq!(RatingScope::of_battle(&future, "ranked"), RatingScope::Unrated);
+    }
+
+    #[test]
+    fn clan_battles_are_rated_but_not_part_of_random_or_ranked_totals() {
+        let clan = RatingScope::Rated(RatedBattle::Clan);
+        assert!(clan.is_rated());
+        assert!(!clan.is_random_or_ranked());
+        assert!(RatingScope::Rated(RatedBattle::Random).is_random_or_ranked());
+        assert!(RatingScope::Rated(RatedBattle::Ranked).is_random_or_ranked());
+        assert!(!RatingScope::Unrated.is_random_or_ranked());
     }
 }
