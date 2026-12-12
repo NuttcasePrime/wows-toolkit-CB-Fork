@@ -307,7 +307,7 @@ pub fn StatsTab() -> impl IntoView {
                 })
                 .await;
             match rating {
-                Ok(table) => personal_rating.set(table.map(Arc::new)),
+                Ok(tables) => personal_rating.set(tables.and_then(|tables| tables.random().cloned()).map(Arc::new)),
                 Err(err) => tracing::warn!("stats: the personal rating table was not read: {err}"),
             }
         });
