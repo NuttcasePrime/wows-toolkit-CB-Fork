@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde::Serialize;
 use wows_replays::types::GameParamId;
+use wows_core::rating_scope::{RatedBattle, RatingScope};
 
 /// Re-exported from `wows-core`, which owns the band boundaries so a
 /// consumer that only classifies a recorded PR does not need this crate.
@@ -109,6 +110,34 @@ pub struct ShipBattleStats {
 #[derive(Debug, Default)]
 pub struct PersonalRatingData {
     data: Option<ExpectedValuesData>,
+}
+
+/// Expected-value tables kept strictly separate by rated battle type.
+/// Missing tables remain missing: a mode never borrows another mode's values.
+#[derive(Debug, Default)]
+pub struct PersonalRatingTables {
+    pub random: Option<PersonalRatingData>,
+    pub ranked: Option<PersonalRatingData>,
+    pub clan: Option<PersonalRatingData>,
+}
+
+impl PersonalRatingTables {
+    pub fn for_scope(&self, scope: RatingScope) -> Option<&PersonalRatingData> {
+        match scope {
+            RatingScope::Rated(RatedBattle::Random) => self.random.as_ref(),
+            RatingScope::Rated(RatedBattle::Ranked) => self.ranked.as_ref(),
+            RatingScope::Rated(RatedBattle::Clan) => self.clan.as_ref(),
+            RatingScope::Unrated => None,
+        }
+    }
+
+    pub fn has_any_loaded(&self) -> bool {
+        [&self.random, &self.ranked, &self.clan].into_iter().flatten().any(PersonalRatingData::is_loaded)
+    }
+
+    pub fn random(&self) -> Option<&PersonalRatingData> {
+        self.random.as_ref()
+    }
 }
 
 impl PersonalRatingData {
