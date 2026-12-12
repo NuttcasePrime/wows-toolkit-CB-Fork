@@ -176,7 +176,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--application-id", default=os.environ.get("WOWS_APPLICATION_ID"),
                         help="Wargaming application ID (or WOWS_APPLICATION_ID)")
-    parser.add_argument("--region", choices=API_HOSTS, required=True)
+    parser.add_argument("--region", choices=API_HOSTS, default="na",\n                        help="Wargaming server region (default: na)")
     parser.add_argument("--accounts-file", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--min-battles-per-ship", type=int, default=100,
@@ -208,11 +208,11 @@ def main() -> int:
                      "; provide a broader sample with battles in every requested mode")
 
     for mode, table in tables.items():
-        target = args.output_dir / f"expected_values_{mode}.json"
+        target = args.output_dir / f"expected_values_{args.region}_{mode}.json"
         temporary = target.with_suffix(target.suffix + ".tmp")
         temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
         temporary.replace(target)
-    meta_path = args.output_dir / "expected_values_metadata.json"
+    meta_path = args.output_dir / f"expected_values_{args.region}_metadata.json"
     temporary = meta_path.with_suffix(meta_path.suffix + ".tmp")
     temporary.write_text(json.dumps(metadata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     temporary.replace(meta_path)
