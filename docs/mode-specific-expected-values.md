@@ -27,6 +27,9 @@ Example:
 ```sh
 export WOWS_APPLICATION_ID="your-public-wargaming-application-id"
 python scripts/generate_mode_expected_values.py --accounts-file account_ids_na.txt --output-dir generated-expected-values/na
+
+# For an initial Clan Battles-only prototype, generate just the CB table:
+python scripts/generate_mode_expected_values.py --modes clan --accounts-file account_ids_na.txt --output-dir generated-expected-values/na
 ```
 
 The account file contains one numeric account ID per line. Blank lines and lines
@@ -36,7 +39,7 @@ beginning with `#` are ignored. The script defaults to NA when `--region` is omi
 - `expected_values_na_clan_battles.json`
 - `expected_values_na_metadata.json`
 
-The data files use the same `time` / `data` JSON shape consumed by the PR calculation.
+Use `--modes clan` to generate only the Clan Battles table while the sample is still being assembled; omit `--modes` to generate both Ranked and Clan Battles. The data files use the same `time` / `data` JSON shape consumed by the PR calculation.
 Metadata records the API region, sample size, input file hash, generated time and per-mode
 coverage. The default minimum is 100 pooled battles per ship/mode; use
 `--min-battles-per-ship` to change it.
