@@ -2357,7 +2357,8 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     .fetch_all(pool)
     .await?;
     for row in &record_rows {
-        if !row_rating_scope(row)?.is_random() {
+        let rating_scope = row_rating_scope(row)?;
+        if !rating_scope.is_rated() {
             continue;
         }
         let damage: i64 = row.try_get("self_damage")?;
@@ -2366,6 +2367,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         };
         let outcome: String = row.try_get("outcome")?;
         gaps.push(PrGap {
+            rating_scope,
             target: PrTarget::Record(RecordId(row.try_get::<i64, _>("record_id")?)),
             inputs: PrInputs {
                 ship_id: GameParamId::from(row.try_get::<i64, _>("self_ship_id")? as u64),
@@ -2386,7 +2388,8 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     .fetch_all(pool)
     .await?;
     for row in &vehicle_rows {
-        if !row_rating_scope(row)?.is_random() {
+        let rating_scope = row_rating_scope(row)?;
+        if !rating_scope.is_rated() {
             continue;
         }
         let damage: i64 = row.try_get("damage")?;
@@ -2396,6 +2399,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         let outcome: Option<String> = row.try_get("outcome")?;
         let ship_id = GameParamId::from(row.try_get::<i64, _>("ship_id")? as u64);
         gaps.push(PrGap {
+            rating_scope,
             target: PrTarget::Vehicle {
                 arena_id: ArenaId::new(row.try_get::<i64, _>("arena_id")?),
                 account_id: AccountId::from(row.try_get::<i64, _>("account_id")?),
