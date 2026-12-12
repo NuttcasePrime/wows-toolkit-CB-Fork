@@ -19,7 +19,7 @@ use wows_toolkit_replay_data::columns::ReplayColumn;
 use wows_toolkit_replay_data::replay_dir::MissingBuild;
 use wows_toolkit_replay_data::replay_render::armor::ShowArmor;
 use wows_toolkit_services::collab::SharedWindow;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use zgui::reactive::LocalStorage;
 use zgui::reactive::Owner;
 use zgui::reactive::RwSignal;
@@ -148,7 +148,7 @@ pub struct ReplayWorkspace {
     /// Set once the reader opens something, so a saved layout read afterwards does not replace it.
     pub(crate) touched: StoredValue<bool>,
     pub columns: Signal<Vec<ReplayColumn>, LocalStorage>,
-    pub personal_rating: RwSignal<Option<Arc<PersonalRatingData>>, LocalStorage>,
+    pub personal_rating: RwSignal<Option<Arc<PersonalRatingTables>>, LocalStorage>,
     pub mappings: ResultMappings,
     /// The offer to fetch builds this machine lacks, which a replay of one raises.
     pub offer: GameDataOffer,
@@ -301,7 +301,7 @@ impl ReplayWorkspace {
             })),
         };
         let columns = self.columns;
-        let rating: Signal<Option<Arc<PersonalRatingData>>, LocalStorage> = self.personal_rating.into();
+        let rating: Signal<Option<Arc<PersonalRatingTables>>, LocalStorage> = self.personal_rating.into();
 
         AnyView::new(view! {
             ReplayPanel(
