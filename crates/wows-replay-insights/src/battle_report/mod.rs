@@ -385,6 +385,37 @@ impl NormalizedBattleReport {
     /// player left early and was sent nothing after that, so two recordings
     /// of one battle would rate the same player differently. The version is
     /// still stamped: the replay was rated, and no later pass can do better.
+    /// Mode-aware PR population. The replay's own scope selects exactly one table;
+    /// absent mode data deliberately produces no rating rather than falling back.
+    pub fn populate_personal_ratings_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) {
+        let Some(table) = tables.for_scope(self.metadata.rating_scope()) else { return };
+        let is_win = matches!(self.metadata.resolved_battle_result(), Some(BattleResult::Win(_)));
+        for player in &mut self.players {
+            if player.personal_rating.is_some() { continue; }
+            let Some(damage) = player.server_results.as_ref().and_then(|results| results.damage) else { continue };
+            let frags = player.server_results.as_ref().and_then(|results| results.kills).unwrap_or(0);
+            player.personal_rating = crate::personal_rating::rate_single_battle(table, player.ship_id, damage, frags, is_win);
+        }
+    }
+
+    /// Mode-aware MC population. No other mode's expected values can be used.
+    pub fn populate_match_contribution_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) -> bool {
+        let Some(table) = tables.for_scope(self.metadata.rating_scope()).filter(|table| table.is_loaded()) else {
+            return false;
+        };
+        let saw_battle_end = self.metadata.battle_result.is_some();
+        let ratings = if saw_battle_end {
+            rate_battle(&self.players, table, &self.torpedo_detections, self.critical_bursts.as_ref())
+        } else {
+            vec![None; self.players.len()]
+        };
+        for (player, rating) in self.players.iter_mut().zip(ratings) {
+            player.match_contribution = rating;
+        }
+        self.match_contribution_version = Some(MatchContributionVersion::CURRENT);
+        true
+    }
+
     pub fn populate_match_contribution(&mut self, table: &crate::personal_rating::PersonalRatingData) {
         let saw_battle_end = self.metadata.battle_result.is_some();
         let ratings = if saw_battle_end && self.metadata.rating_scope().is_random() {
