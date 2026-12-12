@@ -1022,6 +1022,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn clan_match_contribution_does_not_fall_back_to_random_values() {
+        let mut normalized = battle_of_type("ClanBattle", "clan").normalized;
+        let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+        assert!(!normalized.populate_match_contribution_with_tables(&tables));
+        assert!(normalized.players.iter().all(|player| player.match_contribution.is_none()));
+        assert!(normalized.match_contribution_version.is_none(), "a missing Clan table must not stamp MC as calculated");
+    }
+
     /// The owner's MC as the listing reads it.
     async fn listed_match_contribution(pool: &SqlitePool, source: SourceId, path: &Path) -> Option<f64> {
         let summaries = query::row_summaries_for_source(pool, source).await.expect("the summaries read");
