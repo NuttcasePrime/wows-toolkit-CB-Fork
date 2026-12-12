@@ -289,6 +289,30 @@ mod tests {
     }
 
     #[test]
+    fn expected_values_are_selected_only_from_the_matching_mode() {
+        use wows_core::rating_scope::{RatedBattle, RatingScope};
+        let random = loaded_pr_data();
+        let mut ranked = PersonalRatingData::new();
+        let mut clan = PersonalRatingData::new();
+        ranked.load(fixture_data());
+        clan.load(fixture_data());
+        let tables = PersonalRatingTables { random: Some(random), ranked: Some(ranked), clan: Some(clan) };
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Random)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Ranked)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Clan)).is_some());
+        assert!(tables.for_scope(RatingScope::Unrated).is_none());
+    }
+
+    #[test]
+    fn a_missing_mode_table_never_falls_back_to_random() {
+        use wows_core::rating_scope::{RatedBattle, RatingScope};
+        let tables = PersonalRatingTables { random: Some(loaded_pr_data()), ranked: None, clan: None };
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Random)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Ranked)).is_none());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Clan)).is_none());
+    }
+
+    #[test]
     fn fixture_contains_ship() {
         let pr = loaded_pr_data();
         let ev = pr.get_ship_expected(GameParamId::from(3374266064u64));
