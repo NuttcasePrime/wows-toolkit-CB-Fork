@@ -440,8 +440,8 @@ async fn store_battle(
 /// number changing month to month would change what a saved `pr < 800`
 /// search matches. Scans `replay_record` and `indexed_vehicle`, so run it off
 /// the UI thread.
-pub async fn repair_missing_pr(pool: &SqlitePool, personal_rating: &PersonalRatingData) -> Result<u64, IndexError> {
-    if !personal_rating.is_loaded() {
+pub async fn repair_missing_pr(pool: &SqlitePool, personal_rating: &PersonalRatingTables) -> Result<u64, IndexError> {
+    if !personal_rating.has_any_loaded() {
         return Ok(0);
     }
 
@@ -911,15 +911,15 @@ mod tests {
             let source = store_rated_battle(&pool, path, None).await;
             assert_eq!(listed_rating(&pool, source, path).await, None, "nothing rated it yet");
 
-            let unloaded = repair_missing_pr(&pool, &PersonalRatingData::new()).await.expect("the repair runs");
+            let unloaded = repair_missing_pr(&pool, &PersonalRatingTables::default()).await.expect("the repair runs");
             assert_eq!(unloaded, 0, "a table that has not loaded rates nothing");
 
-            let filled = repair_missing_pr(&pool, &expected_values(100.0)).await.expect("the repair runs");
+            let filled = repair_missing_pr(&pool, &PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None }).await.expect("the repair runs");
             assert!(filled > 0, "the unrated rows were filled");
             let rating = listed_rating(&pool, source, path).await.expect("the battle was rated");
             assert!((rating - 1150.0).abs() < 1e-6, "expected 1150, stored {rating}");
 
-            let refilled = repair_missing_pr(&pool, &expected_values(50.0)).await.expect("the repair runs");
+            let refilled = repair_missing_pr(&pool, &PersonalRatingTables { random: Some(expected_values(50.0)), ranked: None, clan: None }).await.expect("the repair runs");
             assert_eq!(refilled, 0, "a stored rating is not replaced");
             assert_eq!(listed_rating(&pool, source, path).await, Some(rating));
         });
