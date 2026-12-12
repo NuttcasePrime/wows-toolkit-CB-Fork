@@ -960,6 +960,26 @@ mod tests {
         });
     }
 
+    #[test]
+    fn missing_clan_battle_pr_is_repaired_only_from_the_clan_table() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-early.wowsreplay");
+            let random_only = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&random_only), &stored).await.unwrap();
+            assert_eq!(listed_rating(&pool, source, path).await, None);
+
+            let clan_only = PersonalRatingTables { random: None, ranked: None, clan: Some(expected_values(100.0)) };
+            let filled = repair_missing_pr(&pool, &clan_only).await.unwrap();
+            assert!(filled > 0, "the Clan Battles gap should be repaired from its matching table");
+            let rating = listed_rating(&pool, source, path).await.expect("the Clan Battles PR was repaired");
+            assert!((rating - 1150.0).abs() < 1e-6);
+        });
+    }
+
     /// [`rated_battle`] as a battle of `game_type` in `match_group`.
     fn battle_of_type(game_type: &str, match_group: &str) -> IndexableBattle {
         let mut battle = rated_battle();
