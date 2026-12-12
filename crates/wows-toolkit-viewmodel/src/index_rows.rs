@@ -15,6 +15,7 @@ use wows_replay_insights::battle_report::NormalizedBattleReport;
 use wows_replay_insights::battle_report::NormalizedPlayer;
 use wows_replay_insights::match_contribution::MatchContributionVersion;
 use wows_replay_insights::personal_rating::PersonalRatingData;
+use wows_replay_insights::personal_rating::PersonalRatingTables;
 use wows_replay_insights::personal_rating::rate_single_battle;
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_replays::types::ArenaId;
