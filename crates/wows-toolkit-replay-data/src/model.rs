@@ -1383,6 +1383,7 @@ mod tests {
         assert_eq!(rated("RandomBattle", "pvp"), (RatingScope::Rated(RatedBattle::Random), Some(1150.0)));
         assert_eq!(rated("RankedBattle", "ranked"), (RatingScope::Rated(RatedBattle::Ranked), Some(1150.0)));
         assert_eq!(rated("", "ranked"), (RatingScope::Rated(RatedBattle::Ranked), Some(1150.0)));
+        assert_eq!(rated("ClanBattle", "clan"), (RatingScope::Rated(RatedBattle::Clan), Some(1150.0)));
         assert_eq!(rated("CooperativeBattle", "cooperative"), (RatingScope::Unrated, None));
         assert_eq!(rated("EventBattle", "event"), (RatingScope::Unrated, None));
         assert_eq!(rated("", "pve"), (RatingScope::Unrated, None));
