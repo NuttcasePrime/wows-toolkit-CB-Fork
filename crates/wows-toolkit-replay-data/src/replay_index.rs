@@ -836,6 +836,41 @@ mod tests {
         });
     }
 
+    #[test]
+    fn a_clan_battle_uses_clan_expected_values_not_random_values() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-rated.wowsreplay");
+            let mut random = PersonalRatingData::new();
+            random.load_from_bytes(format!(r#"{{"time":0,"data":{{"{FIXTURE_PR_SHIP_ID}":{{"average_damage_dealt":100000.0,"average_frags":2.0,"win_rate":50.0}}}}}}"#).as_bytes()).unwrap();
+            let tables = PersonalRatingTables {
+                random: Some(random),
+                ranked: None,
+                clan: Some(expected_values(100.0)),
+            };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&tables), &stored).await.unwrap();
+            let rating = listed_rating(&pool, source, path).await.expect("the Clan Battles table rates the replay");
+            assert!((rating - 1150.0).abs() < 1e-6, "Clan Battles expected values should produce 1150, got {rating}");
+        });
+    }
+
+    #[test]
+    fn clan_battles_do_not_fall_back_to_random_expected_values() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-no-fallback.wowsreplay");
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&tables), &stored).await.unwrap();
+            assert_eq!(listed_rating(&pool, source, path).await, None, "Random values must not rate Clan Battles");
+        });
+    }
+
     /// Indexing a battle records who the owner met in the tracker, and indexing it again does
     /// not count it twice.
     #[test]
