@@ -50,7 +50,7 @@ pub struct ListedReplay {
     /// build its replays actually need, which is not always the installed
     /// one.
     pub build: Option<u32>,
-    /// Whether the battle is a Random or Ranked one, from `gameType` and `matchGroup`, so an
+    /// Whether the battle has a supported rating scope, from `gameType` and `matchGroup`, so an
     /// unindexed replay classifies too.
     pub rating_scope: RatingScope,
 }
