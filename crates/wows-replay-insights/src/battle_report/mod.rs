@@ -354,7 +354,7 @@ impl NormalizedBattleReport {
     /// alone: a rating computed from an unknown damage would be a real number
     /// standing for nothing.
     pub fn populate_personal_ratings(&mut self, table: &crate::personal_rating::PersonalRatingData) {
-        if !self.metadata.rating_scope().is_rated() {
+        if !self.metadata.rating_scope().is_random() {
             return;
         }
 
@@ -378,8 +378,8 @@ impl NormalizedBattleReport {
     /// rating already present. Unlike PR, MC is recomputed whenever asked:
     /// a stored MC from an older formula is meant to be replaced.
     ///
-    /// Random, Ranked and Clan battles use the Random expected-values table.
-    /// Other battle types change the opponents, the ships or the objective.
+    /// The currently available WoWS Numbers table contains Random expectations,
+    /// so only Random battles are rated until a table for another mode is loaded.
     ///
     /// A recording that did not reach the battle's end rates nobody. Its
     /// player left early and was sent nothing after that, so two recordings
@@ -387,7 +387,7 @@ impl NormalizedBattleReport {
     /// still stamped: the replay was rated, and no later pass can do better.
     pub fn populate_match_contribution(&mut self, table: &crate::personal_rating::PersonalRatingData) {
         let saw_battle_end = self.metadata.battle_result.is_some();
-        let ratings = if saw_battle_end && self.metadata.rating_scope().is_rated() {
+        let ratings = if saw_battle_end && self.metadata.rating_scope().is_random() {
             rate_battle(&self.players, table, &self.torpedo_detections, self.critical_bursts.as_ref())
         } else {
             vec![None; self.players.len()]
