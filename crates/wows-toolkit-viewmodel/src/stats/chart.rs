@@ -190,7 +190,7 @@ impl ChartableStat {
             Self::RawXp => Some(game.raw_xp as f64),
             Self::BaseXp => Some(game.base_xp as f64),
             Self::MatchContribution => {
-                game.match_contribution.filter(|_| game.rating_scope().is_random_or_ranked()).map(|mc| mc as f64)
+                game.match_contribution.filter(|_| game.rating_scope().is_rated()).map(|mc| mc as f64)
             }
             Self::PotentialDamage => count(details.potential_damage),
             Self::ReceivedDamage => count(details.received_damage),
@@ -490,6 +490,19 @@ fn accumulated_points(
                 .map(|(index, game)| {
                     wins += u64::from(game.is_win);
                     SeriesPoint { label: game.game_time.clone(), value: wins as f64 / (index + 1) as f64 * 100.0 }
+                })
+                .collect()
+        }
+        ChartableStat::MatchContribution => {
+            let mut sum = 0.0;
+            let mut counted = 0u32;
+            games
+                .iter()
+                .filter(|game| game.rating_scope().is_random_or_ranked())
+                .filter_map(|game| {
+                    sum += stat.tally(game)?;
+                    counted += 1;
+                    Some(SeriesPoint { label: game.game_time.clone(), value: sum / f64::from(counted) })
                 })
                 .collect()
         }
