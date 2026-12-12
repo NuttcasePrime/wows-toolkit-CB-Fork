@@ -794,7 +794,7 @@ impl PerformanceInfo {
             }
 
             info.records.add(game);
-            if game.rating_scope().is_rated() {
+            if game.rating_scope().is_random_or_ranked() {
                 info.rated.battles += 1;
                 info.rated.damage += game.damage;
                 info.rated.frags += game.frags;
@@ -1019,7 +1019,7 @@ pub fn session_personal_rating(
     let table = table?;
 
     let mut per_ship: std::collections::HashMap<GameParamId, ShipBattleStats> = std::collections::HashMap::new();
-    for game in games.iter().filter(|game| game.rating_scope().is_random()) {
+    for game in games.iter().filter(|game| game.rating_scope().is_random_or_ranked()) {
         let entry = per_ship.entry(game.ship_id).or_insert(ShipBattleStats {
             ship_id: game.ship_id,
             battles: 0,
@@ -1066,7 +1066,7 @@ impl PrStats {
             return None;
         }
 
-        let rated: Vec<&PerGameStat> = games.iter().copied().filter(|game| game.rating_scope().is_random()).collect();
+        let rated: Vec<&PerGameStat> = games.iter().copied().filter(|game| game.rating_scope().is_random_or_ranked()).collect();
         let ratings: Vec<f64> = rated.iter().filter_map(|game| game.personal_rating(Some(table))).collect();
         if ratings.is_empty() {
             return None;
@@ -1107,7 +1107,7 @@ impl McStats {
     /// `None` when no game in `games` was a rated battle with an MC.
     pub fn from_games(games: &[&PerGameStat]) -> Option<Self> {
         Self::from_ratings(
-            games.iter().filter(|game| game.rating_scope().is_random()).filter_map(|game| game.match_contribution),
+            games.iter().filter(|game| game.rating_scope().is_random_or_ranked()).filter_map(|game| game.match_contribution),
         )
     }
 
