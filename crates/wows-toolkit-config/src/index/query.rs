@@ -2357,7 +2357,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     .fetch_all(pool)
     .await?;
     for row in &record_rows {
-        if !row_rating_scope(row)?.is_rated() {
+        if !row_rating_scope(row)?.is_random() {
             continue;
         }
         let damage: i64 = row.try_get("self_damage")?;
@@ -2386,7 +2386,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     .fetch_all(pool)
     .await?;
     for row in &vehicle_rows {
-        if !row_rating_scope(row)?.is_rated() {
+        if !row_rating_scope(row)?.is_random() {
             continue;
         }
         let damage: i64 = row.try_get("damage")?;
