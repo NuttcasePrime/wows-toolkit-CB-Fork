@@ -359,6 +359,7 @@ pub struct PrInputs {
 #[derive(Debug, Clone, Copy)]
 pub struct PrGap {
     pub target: PrTarget,
+    pub rating_scope: RatingScope,
     pub inputs: PrInputs,
 }
 
