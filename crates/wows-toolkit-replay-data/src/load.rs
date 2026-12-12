@@ -1330,7 +1330,7 @@ pub fn parse_replay_with_alts(
     path: &Path,
     alts: &[PathBuf],
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
 ) -> Result<ParsedReplay, ReplayLoadError> {
     #[cfg(any(test, feature = "test-support"))]
     crate::parse_count::note(path);
@@ -1352,7 +1352,7 @@ fn read_replay_with_alts(
     path: &Path,
     alts: &[PathBuf],
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
 ) -> Result<ParsedReplay, ReplayLoadError> {
     let replay_file = ReplayFile::from_file(path).map_err(|report| {
         let is_io = matches!(report.current_context(), ParseError::Io(_));
