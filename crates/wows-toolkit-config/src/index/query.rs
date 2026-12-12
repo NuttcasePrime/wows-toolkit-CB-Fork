@@ -1098,6 +1098,19 @@ const CLEAR_UNRATED_MC_OF_RECORD: &str = "UPDATE indexed_vehicle SET mc = NULL, 
          WHERE NOT (game_type = 'RandomBattle' \
                     OR (game_type = '' AND match_group = 'pvp')))";
 
+/// Clears stored PR figures for a replay when no matching expected-values
+/// table is available. The current WoWS Numbers table is Random-only.
+const CLEAR_NON_RANDOM_PR_OF_RECORD: &str = "UPDATE replay_record SET self_pr = NULL \
+     WHERE source_id = ?1 AND replay_path = ?2 AND self_pr IS NOT NULL \
+       AND EXISTS (SELECT 1 FROM indexed_match WHERE arena_id = replay_record.arena_id \
+         AND NOT (game_type = 'RandomBattle' OR (game_type = '' AND match_group = 'pvp')))";
+
+const CLEAR_NON_RANDOM_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = NULL \
+     WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
+       AND pr IS NOT NULL \
+       AND arena_id IN (SELECT arena_id FROM indexed_match \
+         WHERE NOT (game_type = 'RandomBattle' OR (game_type = '' AND match_group = 'pvp')))";
+
 /// Marks the rows under a completely scanned `root` as handled by the current
 /// parser, so a replay that could not be reparsed does not start the scan again.
 ///
@@ -1114,6 +1127,8 @@ pub async fn mark_replay_records_current(
     let mut tx = pool.begin().await?;
     for path in stale {
         sqlx::query(CLEAR_UNRATED_MC_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_NON_RANDOM_PR_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_NON_RANDOM_PR_OF_VEHICLES).bind(source.0).bind(&path).execute(&mut *tx).await?;
         if let Some(version) = rateable_mc {
             sqlx::query(
                 "UPDATE indexed_vehicle SET mc_version = ?1 \
