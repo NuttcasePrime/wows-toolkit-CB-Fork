@@ -102,9 +102,9 @@ def fetch_account(base_url: str, application_id: str, account_id: int,
 
 def aggregate(accounts: list[int], base_url: str, application_id: str,
               timeout: float, retries: int, delay: float,
-              min_battles_per_ship: int) -> tuple[dict, dict]:
+              min_battles_per_ship: int, selected_modes: list[str]) -> tuple[dict, dict]:
     # mode -> ship -> [battles, damage, frags, wins, losses, draws]
-    totals = {mode: defaultdict(lambda: [0, 0, 0, 0, 0, 0]) for mode in MODES}
+    totals = {mode: defaultdict(lambda: [0, 0, 0, 0, 0, 0]) for mode in selected_modes}
     successful = 0
     for index, account_id in enumerate(accounts, 1):
         rows = fetch_account(base_url, application_id, account_id, timeout, retries)
@@ -115,6 +115,8 @@ def aggregate(accounts: list[int], base_url: str, application_id: str,
             if not ship_id:
                 continue
             for target_mode, source_modes in MODES.items():
+                if target_mode not in totals:
+                    continue
                 target = totals[target_mode][ship_id]
                 for source_mode in source_modes:
                     stats = ship.get(source_mode) or {}
@@ -180,6 +182,8 @@ def main() -> int:
                         help="Wargaming server region (default: na)")
     parser.add_argument("--accounts-file", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--modes", nargs="+", choices=tuple(MODES), default=list(MODES),
+                        help="modes to generate (default: ranked clan); use clan for a CB-only prototype")
     parser.add_argument("--min-battles-per-ship", type=int, default=100,
                         help="omit ship/mode entries with fewer pooled battles (default: 100)")
     parser.add_argument("--delay", type=float, default=0.25,
@@ -196,12 +200,13 @@ def main() -> int:
     accounts = read_account_ids(args.accounts_file)
     tables, metadata = aggregate(
         accounts, API_HOSTS[args.region], args.application_id,
-        args.timeout, args.retries, args.delay, args.min_battles_per_ship,
+        args.timeout, args.retries, args.delay, args.min_battles_per_ship, args.modes,
     )
     args.output_dir.mkdir(parents=True, exist_ok=True)
     metadata["region"] = args.region
     metadata["accounts_file_sha256"] = hashlib.sha256(args.accounts_file.read_bytes()).hexdigest()
     metadata["min_battles_per_ship"] = args.min_battles_per_ship
+    metadata["requested_modes"] = args.modes
 
     empty_modes = [mode for mode, table in tables.items() if not table["data"]]
     if empty_modes:
