@@ -23,7 +23,7 @@ use wows_toolkit_replay_data::replay_folder::ReplayFolder;
 use wows_toolkit_replay_data::replay_index::IndexOneError;
 use wows_toolkit_services::upload::LedgerUse;
 use wows_toolkit_services::upload::Outcome;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::replay_export::Match as ExportedMatch;
 use wows_toolkit_viewmodel::upload::RawUploadDeadline;
 use wows_toolkit_viewmodel::upload::Shareable;
@@ -553,7 +553,7 @@ struct LandingRead {
 fn read_landing(
     path: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     wanted: Wanted<'_>,
 ) -> Result<LandingRead, ReplayLoadError> {
     // Before the read, so a battle that will not read still roots its tab's source.
