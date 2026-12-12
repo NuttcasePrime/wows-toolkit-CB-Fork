@@ -44,9 +44,17 @@ coverage. The default minimum is 100 pooled battles per ship/mode; use
 ## Sampling quality and region
 
 A large, broad sample is essential. A personal replay index, a single clan, or a small
-group of highly active accounts is not a sound server-wide baseline. Use accounts sampled
-across the player population and ensure the sample contains battles in both Ranked and Clan Battles.
-Hidden profiles and accounts without mode battles are naturally omitted by the API.
+group of highly active accounts is not a sound server-wide baseline. For an initial CB
+prototype, replay participants from many different teams/clans can seed the account list;
+Wargaming's WoWS `clans/info` method can also return a clan's current member IDs when
+requested with `extra=members`. That roster is current, not historical, so it must not be
+treated as the exact roster at the time of an older replay. A replay-derived, multi-clan
+sample is useful for testing and can grow as more replays are imported, but its metadata
+must identify it as a provisional sample rather than a server-wide baseline.
+
+The generator currently accepts a prepared account-ID file; it does not yet discover
+accounts or clan rosters itself. Hidden profiles and accounts without mode battles are
+naturally omitted by the API.
 
 Generate and retain datasets separately for each server region. Do not merge NA, EU and
 ASIA samples without a deliberate decision to make a cross-region baseline.
