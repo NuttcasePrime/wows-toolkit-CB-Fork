@@ -36,11 +36,12 @@ use wows_toolkit_replay_data::sample::sample_model;
 use wows_toolkit_replay_data::test_support::FIXTURE_PR_SHIP_ID;
 use wows_toolkit_replay_data::test_support::base_row;
 use wows_toolkit_replay_data::test_support::fixture_empty_battle_report;
-use wows_toolkit_replay_data::test_support::fixture_personal_rating_data;
+use wows_toolkit_replay_data::test_support::fixture_personal_rating_tables;
 use wows_toolkit_services::settings::StartupSettings;
 use wows_toolkit_viewmodel::formatting::relative_age_text;
 use wows_toolkit_viewmodel::listing_row::listed_date_time;
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::rating_breakdown::MatchContributionWithheld;
 use wows_toolkit_viewmodel::replay_export::Match as ExportedMatch;
 use wows_toolkit_viewmodel::settings::ThemeChoice;
@@ -203,7 +204,7 @@ struct Opening {
     events: PanelEvents,
     /// The table slot; a stand-in table without one.
     table: Option<TableSlot>,
-    rating: Option<Signal<Option<Arc<PersonalRatingData>>, LocalStorage>>,
+    rating: Option<Signal<Option<Arc<PersonalRatingTables>>, LocalStorage>>,
     theme: Option<ThemeChoice>,
     drawing: Option<Drawing>,
     size: Option<WindowSize>,
@@ -325,7 +326,7 @@ fn the_player_table_slot_draws_the_table_and_opens_a_rows_detail() {
 
 fn rated() -> ReplayReportModel {
     let mut model = model_at_expected_values();
-    model.populate_personal_ratings(&fixture_personal_rating_data());
+    model.populate_personal_ratings(&fixture_personal_rating_tables());
     model
 }
 
@@ -357,7 +358,7 @@ fn an_unrated_battle_shows_a_dash_in_place_of_the_pr_badge() {
     for row in &mut model.rows {
         row.rating_scope = RatingScope::Unrated;
     }
-    model.populate_personal_ratings(&fixture_personal_rating_data());
+    model.populate_personal_ratings(&fixture_personal_rating_tables());
     assert!(model.rows.iter().all(|row| row.personal_rating.is_none()), "an unrated battle is not rated");
     let hover = t!("ui-personal_rating-unrated_hover").into_owned();
     let Opened { mut window } = open(Opening { seed: Some(loaded(model, true)), ..Opening::default() });
@@ -425,7 +426,7 @@ fn a_rating_table_arriving_after_the_parse_still_fills_the_badge_in() {
     });
     assert!(window.by_test_id(PR_TILE_ID).is_none());
 
-    table.set(Some(Arc::new(fixture_personal_rating_data())));
+    table.set(Some(Arc::new(fixture_personal_rating_tables())));
     window.advance(Duration::from_millis(600));
     assert!(window.by_test_id(PR_TILE_ID).is_some());
 }
@@ -446,7 +447,7 @@ fn the_header_figures_count_up_once() {
     };
     assert_eq!(damage(&mut window), "50,000", "the count has ended on the figure");
 
-    table.set(Some(Arc::new(fixture_personal_rating_data())));
+    table.set(Some(Arc::new(fixture_personal_rating_tables())));
     window.advance(Duration::from_millis(17));
     assert!(window.by_test_id(PR_TILE_ID).is_some(), "the tiles were built again");
     assert_eq!(damage(&mut window), "50,000", "the figure is not counted again");
@@ -665,7 +666,7 @@ fn each_export_format_writes_its_own_shape() {
 fn the_replay_panel_renders_in_dark_and_light() {
     for (theme, name) in [(ThemeChoice::Dark, "replay-panel-dark"), (ThemeChoice::Light, "replay-panel-light")] {
         let mut model = sample_model();
-        model.populate_personal_ratings(&fixture_personal_rating_data());
+        model.populate_personal_ratings(&fixture_personal_rating_tables());
         model.battle_result = Some(BattleResult::Win(0));
         model.context = model_at_expected_values().context;
         model.chat = vec![
@@ -748,9 +749,10 @@ fn a_real_replays_ratings_render_with_their_hovers() {
     let mut table = PersonalRatingData::new();
     let bytes = std::fs::read(variable("WT_SHOT_EXPECTED_VALUES")).expect("the expected values read");
     table.load_from_bytes(&bytes).expect("the expected values parse");
-    let table = Arc::new(table);
-    let parsed = parse_replay(&replay, &cache, Some(&table)).expect("the replay parses");
-    let seed = super::loaded_state(parsed, ReplayColumn::ALL.to_vec(), Some(Arc::clone(&table)));
+    let tables = PersonalRatingTables { random: Some(table.clone()), ranked: Some(table.clone()), clan: Some(table) };
+    let tables = Arc::new(tables);
+    let parsed = parse_replay(&replay, &cache, Some(&tables)).expect("the replay parses");
+    let seed = super::loaded_state(parsed, ReplayColumn::ALL.to_vec(), Some(Arc::clone(&tables)));
     let self_row = seed.model.get_untracked().rows.iter().find(|row| row.is_self).cloned();
     let self_row = self_row.expect("the replay has a self row");
     assert!(self_row.match_contribution.is_some(), "the recording reached the battle's end");
