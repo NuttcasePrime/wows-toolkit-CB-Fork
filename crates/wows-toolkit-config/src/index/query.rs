@@ -1095,21 +1095,23 @@ const CLEAR_UNRATED_MC_OF_RECORD: &str = "UPDATE indexed_vehicle SET mc = NULL, 
      WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
        AND (mc IS NOT NULL OR mc_torpedoes_observed <> 0) \
        AND arena_id IN (SELECT arena_id FROM indexed_match \
-         WHERE NOT (game_type = 'RandomBattle' \
-                    OR (game_type = '' AND match_group = 'pvp')))";
+         WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
 
-/// Clears stored PR figures for a replay when no matching expected-values
-/// table is available. The current WoWS Numbers table is Random-only.
+/// Clears stored PR figures only for battles to which no rating applies.
+/// Random, Ranked, and Clan Battles each have their own expected-values table.
 const CLEAR_NON_RANDOM_PR_OF_RECORD: &str = "UPDATE replay_record SET self_pr = NULL \
      WHERE source_id = ?1 AND replay_path = ?2 AND self_pr IS NOT NULL \
        AND EXISTS (SELECT 1 FROM indexed_match WHERE arena_id = replay_record.arena_id \
-         AND NOT (game_type = 'RandomBattle' OR (game_type = '' AND match_group = 'pvp')))";
+         AND NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                  OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
 
 const CLEAR_NON_RANDOM_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = NULL \
      WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
        AND pr IS NOT NULL \
        AND arena_id IN (SELECT arena_id FROM indexed_match \
-         WHERE NOT (game_type = 'RandomBattle' OR (game_type = '' AND match_group = 'pvp')))";
+         WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan')))";
 
 /// Marks the rows under a completely scanned `root` as handled by the current
 /// parser, so a replay that could not be reparsed does not start the scan again.
