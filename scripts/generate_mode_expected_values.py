@@ -176,7 +176,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--application-id", default=os.environ.get("WOWS_APPLICATION_ID"),
                         help="Wargaming application ID (or WOWS_APPLICATION_ID)")
-    parser.add_argument("--region", choices=API_HOSTS, default="na",\n                        help="Wargaming server region (default: na)")
+    parser.add_argument("--region", choices=API_HOSTS, default="na",
+                        help="Wargaming server region (default: na)")
     parser.add_argument("--accounts-file", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--min-battles-per-ship", type=int, default=100,
