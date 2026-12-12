@@ -30,7 +30,6 @@ use wows_replay_insights::battle_report::RECEIVED_DAMAGE_DESCRIPTIONS;
 use wows_replay_insights::battle_report::RibbonResult;
 use wows_replay_insights::battle_report::TranslatedBuild;
 use wows_replay_insights::match_contribution::MatchContributionResult;
-use wows_replay_insights::personal_rating::PersonalRatingData;
 use wows_replay_insights::personal_rating::PersonalRatingTables;
 use wows_replay_insights::personal_rating::PersonalRatingResult;
 use wows_replay_insights::personal_rating::rate_single_battle;
