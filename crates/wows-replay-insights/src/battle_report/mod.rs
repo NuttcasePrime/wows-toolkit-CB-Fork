@@ -378,9 +378,8 @@ impl NormalizedBattleReport {
     /// rating already present. Unlike PR, MC is recomputed whenever asked:
     /// a stored MC from an older formula is meant to be replaced.
     ///
-    /// Only Random and Ranked battles are rated: the expected values come from
-    /// Random battles, and other battle types change the opponents, the ships
-    /// or the objective.
+    /// Random, Ranked and Clan battles use the Random expected-values table.
+    /// Other battle types change the opponents, the ships or the objective.
     ///
     /// A recording that did not reach the battle's end rates nobody. Its
     /// player left early and was sent nothing after that, so two recordings
