@@ -202,6 +202,11 @@ def main() -> int:
     metadata["accounts_file_sha256"] = hashlib.sha256(args.accounts_file.read_bytes()).hexdigest()
     metadata["min_battles_per_ship"] = args.min_battles_per_ship
 
+    empty_modes = [mode for mode, table in tables.items() if not table["data"]]
+    if empty_modes:
+        parser.error("no ship expectations could be generated for: " + ", ".join(empty_modes) +
+                     "; provide a broader sample with battles in every requested mode")
+
     for mode, table in tables.items():
         target = args.output_dir / f"expected_values_{mode}.json"
         temporary = target.with_suffix(target.suffix + ".tmp")
