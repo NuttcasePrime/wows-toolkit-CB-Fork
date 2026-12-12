@@ -107,14 +107,14 @@ pub struct ShipBattleStats {
 }
 
 /// Manager for PR expected values data
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PersonalRatingData {
     data: Option<ExpectedValuesData>,
 }
 
 /// Expected-value tables kept strictly separate by rated battle type.
 /// Missing tables remain missing: a mode never borrows another mode's values.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PersonalRatingTables {
     pub random: Option<PersonalRatingData>,
     pub ranked: Option<PersonalRatingData>,
