@@ -18,9 +18,8 @@ use wows_toolkit_replay_data::recording::RecordingRevision;
 use wows_toolkit_replay_data::replay_folder::ReplayFolder;
 use wows_toolkit_replay_data::replay_index::IndexMode;
 use wows_toolkit_replay_data::replay_index::IndexProgress;
-use wows_toolkit_viewmodel::index_rows::rateable_match_contribution;
 use wows_toolkit_viewmodel::personal_rating;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wt_translations::t;
 use zgui::reactive::LocalStorage;
 use zgui::reactive::RwSignal;
@@ -408,8 +407,8 @@ impl Shell {
     /// `table` can rate them. For a table that loads after the startup check, which had none to
     /// rate with when no cache existed yet. Skipped while a pass runs, since it would refuse this
     /// one.
-    pub fn rebuild_stale_match_contribution(self, table: &PersonalRatingData) {
-        let Some(rateable_mc) = rateable_match_contribution(Some(table)) else { return };
+    pub fn rebuild_stale_match_contribution(self, tables: &PersonalRatingTables) {
+        let Some(rateable_mc) = tables.has_any_loaded().then_some(MatchContributionVersion::CURRENT) else { return };
         let index = self.replay_index;
         let busy = move || index.is_running_untracked() || index.folder_pass.get_untracked();
         if busy() {
@@ -513,7 +512,7 @@ impl Exported {
 
 /// The expected-values table each indexed row's owner rating is computed from, read from the
 /// cache and refreshed when stale. Run on an indexing thread, since a refresh is a download.
-pub fn owner_rating(runtime: &tokio::runtime::Runtime, proxy_url: &str) -> Option<PersonalRatingData> {
+pub fn owner_rating(runtime: &tokio::runtime::Runtime, proxy_url: &str) -> Option<PersonalRatingTables> {
     runtime.block_on(wows_toolkit_services::personal_rating::load_refreshed(crate::http::USER_AGENT, proxy_url))
 }
 
@@ -521,5 +520,5 @@ pub fn owner_rating(runtime: &tokio::runtime::Runtime, proxy_url: &str) -> Optio
 /// decide whether to start one. Read from the cache without a refresh, which the pass itself makes;
 /// no usable cache means no table to rate with.
 pub fn cached_rateable_mc() -> Option<MatchContributionVersion> {
-    rateable_match_contribution(personal_rating::load_cached().ok().as_ref())
+    personal_rating::load_mode_tables_cached().has_any_loaded().then_some(MatchContributionVersion::CURRENT)
 }
