@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use tokio::sync::Mutex;
 use wows_toolkit_viewmodel::personal_rating;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 
 use crate::http::UserAgent;
 
@@ -67,17 +67,17 @@ async fn fetch_and_cache(agent: UserAgent, proxy_url: &str) -> Result<(), Refres
 /// With the `test-support` feature nothing is downloaded: the table comes from
 /// a third party, and a stalled answer holds a test for the client's whole
 /// read timeout.
-pub async fn load_refreshed(agent: UserAgent, proxy_url: &str) -> Option<PersonalRatingData> {
+pub async fn load_refreshed(agent: UserAgent, proxy_url: &str) -> Option<PersonalRatingTables> {
     if cfg!(not(feature = "test-support")) {
         refresh_if_stale(agent, proxy_url).await;
     }
 
-    match personal_rating::load_cached() {
-        Ok(table) => Some(table),
-        Err(err) => {
-            tracing::info!("personal rating: no usable expected values: {err}");
-            None
-        }
+    let tables = personal_rating::load_mode_tables_cached();
+    if tables.has_any_loaded() {
+        Some(tables)
+    } else {
+        tracing::info!("personal rating: no usable mode-specific expected values are cached");
+        None
     }
 }
 
