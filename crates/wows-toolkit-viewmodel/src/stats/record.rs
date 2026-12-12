@@ -1,8 +1,7 @@
 //! Win records split by the battle kinds a rating applies to.
 //!
-//! The win rate shown beside a personal rating counts the battles the rating
-//! counts: Random and Ranked. The other modes are kept apart so the rate can
-//! be broken down on hover rather than diluted by them.
+//! The win rate shown beside a personal rating counts Random and Ranked.
+//! Clan battles and other modes are kept apart so neither changes that rate.
 
 use wowsunpack::rating_scope::RatedBattle;
 use wowsunpack::rating_scope::RatingScope;
@@ -69,7 +68,8 @@ impl Record {
 pub struct RecordBreakdown {
     pub random: Record,
     pub ranked: Record,
-    /// Every battle kind a rating does not apply to, combined.
+    pub clan: Record,
+    /// Every battle kind no rating applies to, combined.
     pub other: Record,
 }
 
@@ -87,6 +87,7 @@ impl RecordBreakdown {
         let record = match game.rating_scope() {
             RatingScope::Rated(RatedBattle::Random) => &mut self.random,
             RatingScope::Rated(RatedBattle::Ranked) => &mut self.ranked,
+            RatingScope::Rated(RatedBattle::Clan) => &mut self.clan,
             RatingScope::Unrated => &mut self.other,
         };
         record.add(game);
@@ -105,6 +106,7 @@ impl RecordBreakdown {
         let kinds = [
             (t!("ui-stats-mode_random"), self.random),
             (t!("ui-stats-mode_ranked"), self.ranked),
+            (t!("ui-stats-mode_clan"), self.clan),
             (t!("ui-stats-mode_other"), self.other),
         ];
 
