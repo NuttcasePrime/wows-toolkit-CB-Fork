@@ -210,7 +210,7 @@ def main() -> int:
     for mode, table in tables.items():
         target = args.output_dir / f"expected_values_{mode}.json"
         temporary = target.with_suffix(target.suffix + ".tmp")
-        temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\\n", encoding="utf-8")
+        temporary.write_text(json.dumps(table, separators=(",", ":"), sort_keys=True) + "\n", encoding="utf-8")
         temporary.replace(target)
     meta_path = args.output_dir / "expected_values_metadata.json"
     temporary = meta_path.with_suffix(meta_path.suffix + ".tmp")
