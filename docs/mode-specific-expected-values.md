@@ -4,7 +4,7 @@
 
 - **Random:** retain the published WoWS Numbers expected-values endpoint and its existing table.
 - **Ranked:** use Wargaming ship statistics from Ranked battles only (`rank_solo`, `rank_div2`, and `rank_div3`).
-- **Clan:** use Wargaming ship statistics from Clan battles only (`clan`).
+- **Clan Battles (CB):** use Wargaming ship statistics from Clan Battles only (`clan`).
 - Never substitute Random expectations for a missing Ranked or Clan ship entry. A mode/ship without a usable expectation is unrated until its matching table is available.
 
 The current WoWS Numbers endpoint used by the app is
@@ -20,7 +20,7 @@ frags and win rate. It does not average account-level averages.
 Wargaming exposes separate `clan`, `rank_solo`, `rank_div2` and
 `rank_div3` blocks. The three Ranked blocks are pooled into one Ranked expectation
 because replay metadata currently classifies Ranked as one battle type and does not
-reliably distinguish the division queue. Clan remains separate.
+reliably distinguish the division queue. Clan Battles remain separate.
 
 Example:
 
@@ -33,7 +33,7 @@ The account file contains one numeric account ID per line. Blank lines and lines
 beginning with `#` are ignored. The script defaults to NA when `--region` is omitted. Region is also embedded in each filename, so datasets cannot silently overwrite one another. The script writes:
 
 - `expected_values_na_ranked.json`
-- `expected_values_na_clan.json`
+- `expected_values_na_clan_battles.json`
 - `expected_values_na_metadata.json`
 
 The data files use the same `time` / `data` JSON shape consumed by the PR calculation.
@@ -45,7 +45,7 @@ coverage. The default minimum is 100 pooled battles per ship/mode; use
 
 A large, broad sample is essential. A personal replay index, a single clan, or a small
 group of highly active accounts is not a sound server-wide baseline. Use accounts sampled
-across the player population and ensure the sample contains battles in both Ranked and Clan.
+across the player population and ensure the sample contains battles in both Ranked and Clan Battles.
 Hidden profiles and accounts without mode battles are naturally omitted by the API.
 
 Generate and retain datasets separately for each server region. Do not merge NA, EU and
