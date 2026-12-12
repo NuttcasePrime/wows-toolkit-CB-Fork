@@ -827,9 +827,9 @@ mod tests {
         runtime().block_on(async {
             let pool = wows_toolkit_config::test_pool().await;
             let path = Path::new("G:/wows/replays/rated.wowsreplay");
-            let table = expected_values(100.0);
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
 
-            let source = store_rated_battle(&pool, path, Some(&table)).await;
+            let source = store_rated_battle(&pool, path, Some(&tables)).await;
 
             let rating = listed_rating(&pool, source, path).await.expect("the battle was rated");
             assert!((rating - 1150.0).abs() < 1e-6, "expected 1150, stored {rating}");
