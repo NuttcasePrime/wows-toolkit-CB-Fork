@@ -348,5 +348,13 @@ pub fn fixture_personal_rating_data() -> PersonalRatingData {
     table
 }
 
+/// Mode-specific form of the shared one-ship fixture.
+pub fn fixture_personal_rating_tables() -> PersonalRatingTables {
+    let random = fixture_personal_rating_data();
+    let ranked = fixture_personal_rating_data();
+    let clan = fixture_personal_rating_data();
+    PersonalRatingTables { random: Some(random), ranked: Some(ranked), clan: Some(clan) }
+}
+
 /// The only ship `fixture_personal_rating_data` carries expected values for.
 pub const FIXTURE_PR_SHIP_ID: u64 = 3374266064;
