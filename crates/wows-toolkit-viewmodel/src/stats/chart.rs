@@ -190,7 +190,7 @@ impl ChartableStat {
             Self::RawXp => Some(game.raw_xp as f64),
             Self::BaseXp => Some(game.base_xp as f64),
             Self::MatchContribution => {
-                game.match_contribution.filter(|_| game.rating_scope().is_rated()).map(|mc| mc as f64)
+                game.match_contribution.filter(|_| game.rating_scope().is_random_or_ranked()).map(|mc| mc as f64)
             }
             Self::PotentialDamage => count(details.potential_damage),
             Self::ReceivedDamage => count(details.received_damage),
@@ -485,7 +485,7 @@ fn accumulated_points(
             let mut wins = 0u64;
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_rated())
+                .filter(|game| game.rating_scope().is_random_or_ranked())
                 .enumerate()
                 .map(|(index, game)| {
                     wins += u64::from(game.is_win);
@@ -498,7 +498,7 @@ fn accumulated_points(
             let mut played: HashMap<GameParamId, ShipBattleStats> = HashMap::new();
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_rated())
+                .filter(|game| game.rating_scope().is_random_or_ranked())
                 .filter_map(|game| {
                     let entry = played.entry(game.ship_id).or_insert(ShipBattleStats {
                         ship_id: game.ship_id,
