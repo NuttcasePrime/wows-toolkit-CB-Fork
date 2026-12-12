@@ -61,6 +61,9 @@ naturally omitted by the API.
 
 Generate and retain datasets separately for each server region. Do not merge NA, EU and
 ASIA samples without a deliberate decision to make a cross-region baseline.
-The application-side region selection and loading of these generated tables still needs
-to be wired before these files can affect ratings; this helper alone does not alter
-runtime rating behavior.
+The runtime now loads the NA files from the toolkit storage directory alongside `pr_expected_values.json`:
+
+- `expected_values_na_ranked.json` supplies Ranked PR and MC.
+- `expected_values_na_clan_battles.json` supplies Clan Battles PR and MC.
+
+On Windows, that directory is `%APPDATA%\\WoWs Toolkit\\data` (normally under `C:\\Users\\<you>\\AppData\\Roaming`). Copy the two generated JSON files there before launching the app. The runtime keeps all three tables separate and selects by each replay's `gameType` / `matchGroup`; a missing mode table never falls back to Random. The existing WoWS Numbers cache continues to supply Random values.
