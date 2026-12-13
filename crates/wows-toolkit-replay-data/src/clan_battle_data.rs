@@ -203,6 +203,11 @@ pub async fn generate_expected_values(
         ship_samples.insert(ship_id.to_string(), battles);
     }
 
+    let sample_battles: i64 = sqlx::query("SELECT COUNT(*) AS battles FROM clan_battle_sample_battle WHERE region = ?1")
+        .bind(region)
+        .fetch_one(pool)
+        .await?
+        .try_get("battles")?;
     let generated_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let table = ExpectedValuesData { time: generated_at, data };
     let metadata = serde_json::json!({
@@ -221,7 +226,7 @@ pub async fn generate_expected_values(
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(output_path, serde_json::to_vec_pretty(&table)?)?;
-    let metadata_path = output_path.with_file_name("expected_values_na_metadata.json");
+    let metadata_path = output_path.with_file_name(format!("expected_values_{region}_metadata.json"));
     std::fs::write(metadata_path, serde_json::to_vec_pretty(&metadata)?)?;
 
     Ok(aggregates.len())
