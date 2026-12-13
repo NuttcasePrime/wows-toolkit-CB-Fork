@@ -273,6 +273,14 @@ pub fn index_one(
     // of the player table, which the index never reads.
     let parsed = parse_replay(path, game_data, None).map_err(IndexOneError::Parse)?;
 
+    // Clan Battle samples are local-only and anonymized. A duplicate arena from
+    // another player's replay is ignored by the sample store's battle key.
+    if let Some(batch) = parsed.clan_battle_contribution.as_ref() {
+        if let Err(err) = runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
+            tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
+        }
+    }
+
     let read = SessionRead { session_stat: parsed.session_stat.as_ref(), session_games };
     store_read(runtime, pool, path, parsed.indexable, read, personal_rating, source_id, indexed_at, mode)
 }
