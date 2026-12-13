@@ -276,8 +276,19 @@ pub fn index_one(
     // Clan Battle samples are local-only and anonymized. A duplicate arena from
     // another player's replay is ignored by the sample store's battle key.
     if let Some(batch) = parsed.clan_battle_contribution.as_ref() {
-        if let Err(err) = runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
-            tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
+        match runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
+            Ok(true) => {
+                if let (Some(region), Some(storage_dir)) = (batch.region.as_deref(), wows_toolkit_config::storage_dir()) {
+                    let output = storage_dir.join(format!("expected_values_{region}_clan_battles.json"));
+                    if let Err(err) = runtime.block_on(crate::clan_battle_data::generate_expected_values(pool, region, 1, &output)) {
+                        tracing::warn!(%region, "Clan Battle expected values were not regenerated: {err}");
+                    }
+                }
+            }
+            Ok(false) => {}
+            Err(err) => {
+                tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
+            }
         }
     }
 
