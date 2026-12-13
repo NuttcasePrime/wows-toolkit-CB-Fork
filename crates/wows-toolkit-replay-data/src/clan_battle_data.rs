@@ -184,14 +184,14 @@ pub async fn generate_expected_values(
 
     let mut data = HashMap::new();
     let mut ship_samples = HashMap::new();
-    let mut sample_battles = 0_i64;
+    let mut ship_battles = 0_i64;
     for aggregate in &aggregates {
         let ship_id: i64 = aggregate.try_get("ship_id")?;
         let battles: i64 = aggregate.try_get("battles")?;
         let average_damage: f64 = aggregate.try_get("average_damage")?;
         let average_frags: f64 = aggregate.try_get("average_frags")?;
         let wins: i64 = aggregate.try_get("wins")?;
-        sample_battles += battles;
+        ship_battles += battles;
         data.insert(
             ship_id.to_string(),
             ShipExpectedValuesEntry::Values(ShipExpectedValues {
@@ -218,6 +218,7 @@ pub async fn generate_expected_values(
         "minimum_battles_per_ship": min_battles_per_ship,
         "ships_with_values": aggregates.len(),
         "sample_battles": sample_battles,
+        "ship_battles": ship_battles,
         "ship_samples": ship_samples,
         "confidence_note": "Local replay sample; confidence is independent of rating values."
     });
