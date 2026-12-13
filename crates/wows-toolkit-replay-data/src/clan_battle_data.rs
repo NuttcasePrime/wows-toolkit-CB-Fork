@@ -14,6 +14,7 @@ use wows_core::rating_scope::{RatedBattle, RatingScope};
 use wows_replay_insights::personal_rating::{ExpectedValuesData, ShipExpectedValues, ShipExpectedValuesEntry};
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_replays::types::ArenaId;
+use sqlx::Row;
 use sqlx::SqlitePool;
 
 use wows_replay_insights::battle_report::{NormalizedBattleReport, NormalizedPlayer};
@@ -164,16 +165,7 @@ pub async fn generate_expected_values(
     min_battles_per_ship: u32,
     output_path: &Path,
 ) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
-    #[derive(sqlx::FromRow)]
-    struct ShipAggregate {
-        ship_id: i64,
-        battles: i64,
-        average_damage: f64,
-        average_frags: f64,
-        wins: i64,
-    }
-
-    let aggregates = sqlx::query_as::<_, ShipAggregate>(
+    let aggregates = sqlx::query(
         "SELECT ship_id, COUNT(*) AS battles,
                 AVG(CAST(damage AS REAL)) AS average_damage,
                 AVG(CAST(frags AS REAL)) AS average_frags,
@@ -193,15 +185,20 @@ pub async fn generate_expected_values(
     let mut data = HashMap::new();
     let mut ship_samples = HashMap::new();
     for aggregate in &aggregates {
+        let ship_id: i64 = aggregate.try_get("ship_id")?;
+        let battles: i64 = aggregate.try_get("battles")?;
+        let average_damage: f64 = aggregate.try_get("average_damage")?;
+        let average_frags: f64 = aggregate.try_get("average_frags")?;
+        let wins: i64 = aggregate.try_get("wins")?;
         data.insert(
-            aggregate.ship_id.to_string(),
+            ship_id.to_string(),
             ShipExpectedValuesEntry::Values(ShipExpectedValues {
-                average_damage_dealt: aggregate.average_damage,
-                average_frags: aggregate.average_frags,
-                win_rate: aggregate.wins as f64 / aggregate.battles as f64 * 100.0,
+                average_damage_dealt: average_damage,
+                average_frags,
+                win_rate: wins as f64 / battles as f64 * 100.0,
             }),
         );
-        ship_samples.insert(aggregate.ship_id.to_string(), aggregate.battles);
+        ship_samples.insert(ship_id.to_string(), battles);
     }
 
     let generated_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
@@ -213,7 +210,7 @@ pub async fn generate_expected_values(
         "mode": "clan_battles",
         "minimum_battles_per_ship": min_battles_per_ship,
         "ships_with_values": aggregates.len(),
-        "sample_battles": aggregates.iter().map(|row| row.battles).sum::<i64>(),
+        "sample_battles": aggregates.iter().map(|row| row.try_get::<i64, _>("battles").unwrap_or_default()).sum::<i64>(),
         "ship_samples": ship_samples,
         "confidence_note": "Local replay sample; confidence is independent of rating values."
     });
