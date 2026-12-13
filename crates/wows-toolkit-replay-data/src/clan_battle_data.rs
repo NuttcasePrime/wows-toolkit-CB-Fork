@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use wows_core::rating_scope::{RatedBattle, RatingScope};
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_replays::types::ArenaId;
+use sqlx::SqlitePool;
 
 use wows_replay_insights::battle_report::{NormalizedBattleReport, NormalizedPlayer};
 
@@ -92,8 +93,56 @@ pub fn collect_clan_battle(
     })
 }
 
-/// A replay verdict is relative to the recording player's team. Enemy players
-/// receive the inverse outcome; allies and the recording player receive it as-is.
+
+/// Persists a complete batch once. A second recording of the same arena is
+/// ignored, so importing both teams' perspectives never doubles its weight.
+pub async fn persist_batch(pool: &SqlitePool, batch: &ClanBattleContributionBatch) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT OR IGNORE INTO clan_battle_sample_battle
+         (battle_key, region, played_at, map, game_mode, game_version, season, source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'local_replay')",
+    )
+    .bind(&batch.battle_key)
+    .bind(&batch.region)
+    .bind(&batch.played_at)
+    .bind(&batch.map)
+    .bind(&batch.game_mode)
+    .bind(&batch.game_version)
+    .bind(&batch.season)
+    .execute(&mut *tx)
+    .await?;
+
+    if inserted.rows_affected() == 0 {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    for (slot, player) in batch.players.iter().enumerate() {
+        let outcome = match player.outcome {
+            ContributionOutcome::Win => "win",
+            ContributionOutcome::Loss => "loss",
+            ContributionOutcome::Draw => "draw",
+        };
+        sqlx::query(
+            "INSERT INTO clan_battle_sample_ship (battle_key, slot, ship_id, damage, frags, outcome)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(&batch.battle_key)
+        .bind(slot as i64)
+        .bind(player.ship_id as i64)
+        .bind(player.damage as i64)
+        .bind(player.frags as i64)
+        .bind(outcome)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Resolves each player's outcome against the winning team recorded in the replay.
 fn contribution_for_player(
     player: &NormalizedPlayer,
     replay_result: &BattleResult,
@@ -105,7 +154,7 @@ fn contribution_for_player(
     let results = player.server_results.as_ref()?;
     let damage = results.damage?;
     let frags = u32::try_from(results.kills?).ok()?;
-    let outcome = outcome_for_player(replay_result, player.team_id as i8)?;
+    let outcome = outcome_for_player(replay_result, player.team_id as i8);
 
     Some(ShipBattleContribution {
         ship_id: player.ship_id.raw(),
@@ -115,12 +164,12 @@ fn contribution_for_player(
     })
 }
 
-fn outcome_for_player(result: &BattleResult, team_id: i8) -> Option<ContributionOutcome> {
+fn outcome_for_player(result: &BattleResult, team_id: i8) -> ContributionOutcome {
     match result {
         BattleResult::Win(winning_team) | BattleResult::Loss(winning_team) => {
-            Some(if team_id == *winning_team { ContributionOutcome::Win } else { ContributionOutcome::Loss })
+            if team_id == *winning_team { ContributionOutcome::Win } else { ContributionOutcome::Loss }
         }
-        BattleResult::Draw => Some(ContributionOutcome::Draw),
+        BattleResult::Draw => ContributionOutcome::Draw,
     }
 }
 
