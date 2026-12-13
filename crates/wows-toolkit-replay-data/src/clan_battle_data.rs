@@ -266,7 +266,11 @@ fn outcome_for_player(result: &BattleResult, team_id: i8) -> ContributionOutcome
 
 #[cfg(test)]
 mod tests {
-    use super::{ContributionOutcome, outcome_for_player};
+    use super::{
+        ClanBattleContributionBatch, ContributionOutcome, ShipBattleContribution, generate_expected_values,
+        outcome_for_player, persist_batch,
+    };
+    use wows_replay_insights::personal_rating::ExpectedValuesData;
     use wows_replays::analyzer::battle_controller::BattleResult;
 
     #[test]
@@ -279,5 +283,44 @@ mod tests {
         assert_eq!(outcome_for_player(&loss, 1), ContributionOutcome::Win);
         assert_eq!(outcome_for_player(&loss, 0), ContributionOutcome::Loss);
         assert_eq!(outcome_for_player(&BattleResult::Draw, 1), ContributionOutcome::Draw);
+    }
+
+    #[test]
+    fn duplicate_perspectives_do_not_double_count_and_generate_runtime_table() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let batch = ClanBattleContributionBatch {
+                battle_key: "na:2026-12-13T00:00:00Z:12345".to_owned(),
+                region: Some("na".to_owned()),
+                played_at: "2026-12-13T00:00:00Z".to_owned(),
+                map: "53_Shoreside".to_owned(),
+                game_mode: "cvc_domination".to_owned(),
+                game_version: "test".to_owned(),
+                season: None,
+                players: vec![ShipBattleContribution {
+                    ship_id: 1,
+                    damage: 12_000,
+                    frags: 2,
+                    outcome: ContributionOutcome::Win,
+                }],
+            };
+
+            assert!(persist_batch(&pool, &batch).await.unwrap());
+            let mut other_perspective = batch.clone();
+            other_perspective.players[0].damage = 99_999;
+            assert!(!persist_batch(&pool, &other_perspective).await.unwrap());
+
+            let directory = tempfile::tempdir().unwrap();
+            let output = directory.path().join("expected_values_na_clan_battles.json");
+            assert_eq!(generate_expected_values(&pool, "na", 1, &output).await.unwrap(), 1);
+
+            let bytes = std::fs::read(output).unwrap();
+            let table: ExpectedValuesData = serde_json::from_slice(&bytes).unwrap();
+            let expected = table.data.get("1").unwrap().as_values().unwrap();
+            assert_eq!(expected.average_damage_dealt, 12_000.0);
+            assert_eq!(expected.average_frags, 2.0);
+            assert_eq!(expected.win_rate, 100.0);
+        });
     }
 }
