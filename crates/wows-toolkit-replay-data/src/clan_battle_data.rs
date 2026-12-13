@@ -24,7 +24,7 @@ pub enum ContributionOutcome {
 /// Anonymized per-player, per-ship result. No account or clan identity is retained.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ShipBattleContribution {
-    pub ship_id: u32,
+    pub ship_id: u64,
     pub damage: u64,
     pub frags: u32,
     pub outcome: ContributionOutcome,
@@ -63,10 +63,10 @@ pub fn collect_clan_battle(
     let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(str::to_ascii_lowercase);
     let timestamp = report.metadata.timestamp.to_string();
     let battle_key = format!(
-        "{}:{}:{:?}",
+        "{}:{}:{}",
         region.as_deref().unwrap_or("unknown"),
         timestamp,
-        arena_id
+        arena_id.raw()
     );
 
     let result = report.metadata.resolved_battle_result().as_ref()?;
@@ -105,7 +105,7 @@ fn contribution_for_player(
     let results = player.server_results.as_ref()?;
     let damage = results.damage?;
     let frags = u32::try_from(results.kills?).ok()?;
-    let outcome = outcome_for_player(replay_result, player.relation.is_enemy())?;
+    let outcome = outcome_for_player(replay_result, player.team_id as i8)?;
 
     Some(ShipBattleContribution {
         ship_id: player.ship_id.raw(),
@@ -115,11 +115,12 @@ fn contribution_for_player(
     })
 }
 
-fn outcome_for_player(result: &BattleResult, is_enemy: bool) -> Option<ContributionOutcome> {
-    match (result, is_enemy) {
-        (BattleResult::Win(_), false) | (BattleResult::Loss(_), true) => Some(ContributionOutcome::Win),
-        (BattleResult::Loss(_), false) | (BattleResult::Win(_), true) => Some(ContributionOutcome::Loss),
-        (BattleResult::Draw, _) => Some(ContributionOutcome::Draw),
+fn outcome_for_player(result: &BattleResult, team_id: i8) -> Option<ContributionOutcome> {
+    match result {
+        BattleResult::Win(winning_team) | BattleResult::Loss(winning_team) => {
+            Some(if team_id == *winning_team { ContributionOutcome::Win } else { ContributionOutcome::Loss })
+        }
+        BattleResult::Draw => Some(ContributionOutcome::Draw),
     }
 }
 
@@ -129,14 +130,14 @@ mod tests {
     use wows_replays::analyzer::battle_controller::BattleResult;
 
     #[test]
-    fn replaying_team_outcome_is_inverted_for_enemy_players() {
-        let win = BattleResult::Win(Default::default());
-        let loss = BattleResult::Loss(Default::default());
+    fn each_players_result_is_resolved_from_the_winning_team() {
+        let win = BattleResult::Win(0);
+        let loss = BattleResult::Loss(1);
 
-        assert_eq!(outcome_for_player(&win, false), Some(ContributionOutcome::Win));
-        assert_eq!(outcome_for_player(&win, true), Some(ContributionOutcome::Loss));
-        assert_eq!(outcome_for_player(&loss, false), Some(ContributionOutcome::Loss));
-        assert_eq!(outcome_for_player(&loss, true), Some(ContributionOutcome::Win));
-        assert_eq!(outcome_for_player(&BattleResult::Draw, true), Some(ContributionOutcome::Draw));
+        assert_eq!(outcome_for_player(&win, 0), Some(ContributionOutcome::Win));
+        assert_eq!(outcome_for_player(&win, 1), Some(ContributionOutcome::Loss));
+        assert_eq!(outcome_for_player(&loss, 1), Some(ContributionOutcome::Win));
+        assert_eq!(outcome_for_player(&loss, 0), Some(ContributionOutcome::Loss));
+        assert_eq!(outcome_for_player(&BattleResult::Draw, 1), Some(ContributionOutcome::Draw));
     }
 }
