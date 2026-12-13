@@ -5,8 +5,13 @@
 //! caller persists the batch transactionally under its battle key so another
 //! player's recording of the same battle cannot inflate the sample count.
 
+use std::collections::HashMap;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
 use wows_core::rating_scope::{RatedBattle, RatingScope};
+use wows_replay_insights::personal_rating::{ExpectedValuesData, ShipExpectedValues, ShipExpectedValuesEntry};
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_replays::types::ArenaId;
 use sqlx::SqlitePool;
@@ -61,7 +66,12 @@ pub fn collect_clan_battle(
     }
 
     let self_player = report.players.iter().find(|player| player.is_self)?;
-    let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(str::to_ascii_lowercase);
+    let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(|realm| {
+        match realm.to_ascii_lowercase().as_str() {
+            "com" => "na".to_owned(),
+            other => other.to_owned(),
+        }
+    });
     let timestamp = report.metadata.timestamp.to_string();
     let battle_key = format!(
         "{}:{}:{}",
@@ -140,6 +150,82 @@ pub async fn persist_batch(pool: &SqlitePool, batch: &ClanBattleContributionBatc
 
     tx.commit().await?;
     Ok(true)
+}
+
+
+/// Builds the runtime Clan Battles expected-values table from local replay samples.
+///
+/// The table uses the exact same fields and win-rate units as the Wargaming
+/// generator. A low sample threshold is allowed deliberately: sample quality
+/// is reported separately and never changes PR/MC calculations.
+pub async fn generate_expected_values(
+    pool: &SqlitePool,
+    region: &str,
+    min_battles_per_ship: u32,
+    output_path: &Path,
+) -> Result<usize, Box<dyn std::error::Error + Send + Sync>> {
+    #[derive(sqlx::FromRow)]
+    struct ShipAggregate {
+        ship_id: i64,
+        battles: i64,
+        average_damage: f64,
+        average_frags: f64,
+        wins: i64,
+    }
+
+    let aggregates = sqlx::query_as::<_, ShipAggregate>(
+        "SELECT ship_id, COUNT(*) AS battles,
+                AVG(CAST(damage AS REAL)) AS average_damage,
+                AVG(CAST(frags AS REAL)) AS average_frags,
+                SUM(CASE WHEN outcome = 'win' THEN 1 ELSE 0 END) AS wins
+         FROM clan_battle_sample_ship AS sample
+         INNER JOIN clan_battle_sample_battle AS battle USING (battle_key)
+         WHERE battle.region = ?1
+         GROUP BY ship_id
+         HAVING COUNT(*) >= ?2
+         ORDER BY ship_id",
+    )
+    .bind(region)
+    .bind(min_battles_per_ship as i64)
+    .fetch_all(pool)
+    .await?;
+
+    let mut data = HashMap::new();
+    let mut ship_samples = HashMap::new();
+    for aggregate in &aggregates {
+        data.insert(
+            aggregate.ship_id.to_string(),
+            ShipExpectedValuesEntry::Values(ShipExpectedValues {
+                average_damage_dealt: aggregate.average_damage,
+                average_frags: aggregate.average_frags,
+                win_rate: aggregate.wins as f64 / aggregate.battles as f64 * 100.0,
+            }),
+        );
+        ship_samples.insert(aggregate.ship_id.to_string(), aggregate.battles);
+    }
+
+    let generated_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let table = ExpectedValuesData { time: generated_at, data };
+    let metadata = serde_json::json!({
+        "generated_at": generated_at,
+        "source": "local_replays",
+        "region": region,
+        "mode": "clan_battles",
+        "minimum_battles_per_ship": min_battles_per_ship,
+        "ships_with_values": aggregates.len(),
+        "sample_battles": aggregates.iter().map(|row| row.battles).sum::<i64>(),
+        "ship_samples": ship_samples,
+        "confidence_note": "Local replay sample; confidence is independent of rating values."
+    });
+
+    if let Some(parent) = output_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(output_path, serde_json::to_vec_pretty(&table)?)?;
+    let metadata_path = output_path.with_file_name("expected_values_na_metadata.json");
+    std::fs::write(metadata_path, serde_json::to_vec_pretty(&metadata)?)?;
+
+    Ok(aggregates.len())
 }
 
 /// Resolves each player's outcome against the winning team recorded in the replay.
