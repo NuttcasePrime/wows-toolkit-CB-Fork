@@ -10,6 +10,35 @@
 The current WoWS Numbers endpoint used by the app is
 `https://api.wows-numbers.com/personal/rating/expected/json/`. Its published documentation describes the PR formula and expected-value table, but does not document a mode selector. The table is therefore treated as Random-only.
 
+## Local Clan Battles replay collection
+
+The replay index now collects a local Clan Battles sample while it indexes eligible
+replays. Collection is automatic and local-only; it does not upload replay files or
+contributions anywhere.
+
+Each sample stores the battle's region, timestamp, arena ID, map, game mode and game
+version, plus the ship ID, damage, frags and outcome for each human player whose server
+results are present. Both teams are included. Player names, account IDs, clan tags and
+replay contents are deliberately discarded before persistence.
+
+Different recordings of the same battle share the arena-based key (region, timestamp and
+arena ID). The first complete sample wins; later perspectives are ignored, preventing a
+match from receiving extra weight when multiple players import their copies. The local
+SQLite database stores the sample in dedicated tables. It is not part of the existing
+ShipBuilds sharing feature.
+
+After a new sample is stored, the app regenerates
+`expected_values_<region>_clan_battles.json` and its metadata in the toolkit data
+directory. The initial minimum is one ship-battle so small personal samples can be used
+for early testing; the metadata preserves each ship's sample count and marks the source
+as local replays. This is a provisional baseline, not a server-wide estimate. A low
+sample count affects confidence only; it does not alter PR or MC calculations.
+
+To collect older replays, run a full replay-index refresh after installing this build.
+A normal incremental index only reads files it has not indexed before. The local sample
+database is independent of the replay index, so duplicate battles remain deduplicated
+during a refresh.
+
 ## Generating the Ranked and Clan tables
 
 The helper `scripts/generate_mode_expected_values.py` queries Wargaming's public
