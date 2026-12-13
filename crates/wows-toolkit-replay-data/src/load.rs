@@ -1477,7 +1477,11 @@ fn read_replay_with_alts(
             .map(|param| param.id())
     });
 
-    let clan_battle_contribution = crate::clan_battle_data::collect_clan_battle(report.arena_id(), &normalized);
+    let clan_battle_contribution = if matches!(constants_fit, wows_toolkit_viewmodel::index_rows::ConstantsFit::Matched) {
+        crate::clan_battle_data::collect_clan_battle(report.arena_id(), &normalized)
+    } else {
+        None
+    };
 
     let indexable = IndexableBattle {
         arena_id: report.arena_id(),
