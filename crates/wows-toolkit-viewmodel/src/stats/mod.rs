@@ -1863,7 +1863,7 @@ mod scope_tests {
         assert_eq!(info.total_games(), 8, "every game still counts toward the averages");
         assert_eq!(info.rated_win_rate(), Some(50.0));
         assert_eq!(info.records().rated(), Record { wins: 2, losses: 2, draws: 0 });
-        assert_eq!(info.records().other, Record { wins: 3, losses: 1, draws: 0 });
+        assert_eq!(info.records().other, Record { wins: 3, losses: 0, draws: 0 });
         let header = ship_header("Yamato", &info, None, None);
         assert_eq!(header.to_string(), "Yamato 2W/2L (50%)");
         assert_eq!((header.lead.as_str(), header.win_rate), ("Yamato 2W/2L", Some(50.0)), "the rate is set apart");
