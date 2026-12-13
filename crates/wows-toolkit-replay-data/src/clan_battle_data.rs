@@ -289,7 +289,11 @@ mod tests {
     fn duplicate_perspectives_do_not_double_count_and_generate_runtime_table() {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
-            let pool = wows_toolkit_config::test_pool().await;
+            // Exercise the production database-opening path so this test
+            // verifies that the embedded migration creates the sample tables.
+            let directory = tempfile::tempdir().unwrap();
+            let database = directory.path().join("clan-battle-test.sqlite");
+            let pool = wows_toolkit_config::open_db_at(&database).await.unwrap();
             let batch = ClanBattleContributionBatch {
                 battle_key: "na:2026-12-13T00:00:00Z:12345".to_owned(),
                 region: Some("na".to_owned()),
@@ -311,7 +315,6 @@ mod tests {
             other_perspective.players[0].damage = 99_999;
             assert!(!persist_batch(&pool, &other_perspective).await.unwrap());
 
-            let directory = tempfile::tempdir().unwrap();
             let output = directory.path().join("expected_values_na_clan_battles.json");
             assert_eq!(generate_expected_values(&pool, "na", 1, &output).await.unwrap(), 1);
 
