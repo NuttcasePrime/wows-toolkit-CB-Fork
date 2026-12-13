@@ -1248,6 +1248,8 @@ pub struct ParsedReplay {
     /// This battle as the Stats tab records it. `None` when the replay names
     /// no recording player.
     pub session_stat: Option<PerGameStat>,
+    /// Privacy-preserving Clan Battles sample extracted from this replay, when eligible.
+    pub clan_battle_contribution: Option<crate::clan_battle_data::ClanBattleContributionBatch>,
     /// What an export of this battle is called, without its extension: ship,
     /// map, scenario, mode and time.
     /// Kept from the parse because it needs the build's own translations.
@@ -1475,6 +1477,8 @@ fn read_replay_with_alts(
             .map(|param| param.id())
     });
 
+    let clan_battle_contribution = crate::clan_battle_data::collect_clan_battle(report.arena_id(), &normalized);
+
     let indexable = IndexableBattle {
         arena_id: report.arena_id(),
         game_mode_id: report.game_mode_id().known().map(|mode| mode.id()),
@@ -1491,6 +1495,7 @@ fn read_replay_with_alts(
         model,
         indexable,
         session_stat,
+        clan_battle_contribution,
         export_stem,
         shareable,
         export,
