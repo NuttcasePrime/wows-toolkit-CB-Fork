@@ -70,11 +70,11 @@ pub fn collect_clan_battle(
         arena_id.raw()
     );
 
-    let result = report.metadata.resolved_battle_result().as_ref()?;
+    let result = report.metadata.resolved_battle_result()?;
     let players = report
         .players
         .iter()
-        .filter_map(|player| contribution_for_player(player, result))
+        .filter_map(|player| contribution_for_player(player, &result))
         .collect::<Vec<_>>();
 
     if players.is_empty() {
@@ -183,10 +183,10 @@ mod tests {
         let win = BattleResult::Win(0);
         let loss = BattleResult::Loss(1);
 
-        assert_eq!(outcome_for_player(&win, 0), Some(ContributionOutcome::Win));
-        assert_eq!(outcome_for_player(&win, 1), Some(ContributionOutcome::Loss));
-        assert_eq!(outcome_for_player(&loss, 1), Some(ContributionOutcome::Win));
-        assert_eq!(outcome_for_player(&loss, 0), Some(ContributionOutcome::Loss));
-        assert_eq!(outcome_for_player(&BattleResult::Draw, 1), Some(ContributionOutcome::Draw));
+        assert_eq!(outcome_for_player(&win, 0), ContributionOutcome::Win);
+        assert_eq!(outcome_for_player(&win, 1), ContributionOutcome::Loss);
+        assert_eq!(outcome_for_player(&loss, 1), ContributionOutcome::Win);
+        assert_eq!(outcome_for_player(&loss, 0), ContributionOutcome::Loss);
+        assert_eq!(outcome_for_player(&BattleResult::Draw, 1), ContributionOutcome::Draw);
     }
 }
