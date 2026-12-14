@@ -1856,7 +1856,7 @@ mod scope_tests {
     }
 
     fn rated_subset(games: &[PerGameStat]) -> Vec<&PerGameStat> {
-        games.iter().filter(|game| matches!(game.match_group.as_str(), "pvp" | "ranked")).collect()
+        games.iter().filter(|game| matches!(game.match_group.as_str(), "pvp" | "ranked" | "clan")).collect()
     }
 
     fn coop_only() -> Vec<PerGameStat> {
@@ -1920,9 +1920,9 @@ mod scope_tests {
         assert_eq!(PrStats::from_games(&all, &tables), PrStats::from_games(&rated, &tables));
         assert_eq!(
             PerformanceInfo::from_games(&all).personal_rating(&tables),
-            PerformanceInfo::from_games(&rated).personal_rating(&table)
+            PerformanceInfo::from_games(&rated).personal_rating(&tables)
         );
-        assert_eq!(all[1].personal_rating(Some(&table)), None, "a co-op game carries no rating of its own");
+        assert_eq!(all[1].personal_rating(Some(&tables)), None, "a co-op game carries no rating of its own");
     }
 
     #[test]
@@ -1956,12 +1956,12 @@ mod scope_tests {
 
         let summary = SessionSummary::from_games(&refs);
         assert_eq!(summary.records.rated().win_rate(), None);
-        assert_eq!(session_personal_rating(&refs, Some(&table)), None);
-        assert_eq!(PrStats::from_games(&refs, &table), None);
+        assert_eq!(session_personal_rating(&refs, Some(&tables)), None);
+        assert_eq!(PrStats::from_games(&refs, &tables), None);
 
         let info = PerformanceInfo::from_games(&refs);
         assert_eq!(info.rated_win_rate(), None);
-        assert_eq!(info.personal_rating(&table), None);
+        assert_eq!(info.personal_rating(&tables), None);
         assert_eq!(
             ship_header("Yamato", &info, None, None).to_string(),
             "Yamato",
