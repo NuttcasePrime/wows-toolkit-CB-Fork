@@ -932,7 +932,7 @@ struct PanelSources {
     filtered: Signal<Arc<[PerGameStat]>>,
     per_ship: Signal<Arc<[PerGameStat]>>,
     editor: FilterEditor,
-    personal_rating: Signal<Option<Arc<PersonalRatingData>>>,
+    personal_rating: Signal<Option<Arc<PersonalRatingTables>>>,
     session: Option<SessionStats>,
     clear_error: RwSignal<Option<String>>,
     services: Services,
