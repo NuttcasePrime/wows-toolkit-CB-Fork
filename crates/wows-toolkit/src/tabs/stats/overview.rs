@@ -14,7 +14,7 @@ use landaire_ui::TooltipProps;
 use landaire_ui::TooltipTriggerProps;
 use wows_replays::types::GameParamId;
 use wows_toolkit_icons::Glyph;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingResult;
 use wows_toolkit_viewmodel::stats::McStats;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -213,7 +213,7 @@ struct OverviewShip {
 }
 
 impl Computed {
-    fn from_games(games: &[PerGameStat], table: Option<&PersonalRatingData>) -> Self {
+    fn from_games(games: &[PerGameStat], tables: Option<&PersonalRatingTables>) -> Self {
         let games: Vec<&PerGameStat> = games.iter().collect();
 
         Self {
@@ -221,7 +221,7 @@ impl Computed {
             ships: per_ship_performance_by_id(&games)
                 .into_iter()
                 .map(|(name, info)| {
-                    let rating = table.and_then(|table| info.personal_rating(table));
+                    let rating = tables.and_then(|tables| info.personal_rating(tables));
                     let own: Vec<&PerGameStat> =
                         games.iter().copied().filter(|game| Some(game.ship_id) == info.ship_id()).collect();
                     let match_contribution = McStats::from_games(&own);
@@ -229,7 +229,7 @@ impl Computed {
                 })
                 .collect(),
             achievements: aggregate_achievements(&games),
-            rating: session_personal_rating(&games, table),
+            rating: session_personal_rating(&games, tables),
             match_contribution: McStats::from_games(&games),
             names: games.iter().map(|game| (game.ship_id, game.ship_name.clone())).collect(),
         }
@@ -250,7 +250,7 @@ impl Computed {
 #[component]
 pub fn StatsOverview(
     #[prop(into)] games: Signal<Arc<[PerGameStat]>>,
-    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingData>>>,
+    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingTables>>>,
 ) -> impl IntoView {
     install_stylesheet(SHEET, CSS);
     let services = Services::current();
