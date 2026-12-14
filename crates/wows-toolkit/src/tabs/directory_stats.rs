@@ -23,7 +23,7 @@ use wows_toolkit_replay_data::directory_stats::ReadState;
 use wows_toolkit_replay_data::directory_stats::read_directory;
 use wows_toolkit_replay_data::load::GameDataCache;
 use wows_toolkit_replay_data::paths::shown_path;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::stats::PerGameStat;
 use wows_toolkit_viewmodel::stats::replay_set::ReplaySetGames;
 use wows_toolkit_viewmodel::stats::replay_set::ReplaySetProgress;
@@ -204,7 +204,7 @@ fn DirectoryStats(
     let services = Services::current();
     let games: RwSignal<Arc<[PerGameStat]>> = RwSignal::new(Arc::from([]));
     let read = RwSignal::new_local(DirectoryRead::started());
-    let personal_rating: RwSignal<Option<Arc<PersonalRatingData>>> = RwSignal::new(None);
+    let personal_rating: RwSignal<Option<Arc<PersonalRatingTables>>> = RwSignal::new(None);
 
     load_personal_rating(services, personal_rating);
 
@@ -334,13 +334,13 @@ async fn fold_updates(
 }
 
 /// Loads the personal-rating table, refreshing the cached copy first when it is stale.
-fn load_personal_rating(services: Services, table: RwSignal<Option<Arc<PersonalRatingData>>>) {
+fn load_personal_rating(services: Services, table: RwSignal<Option<Arc<PersonalRatingTables>>>) {
     let proxy = services.settings.read_untracked(|settings| settings.proxy_url.clone()).unwrap_or_default();
     let loading = services
         .on_tokio(async move { wows_toolkit_services::personal_rating::load_refreshed(USER_AGENT, &proxy).await });
     spawn_local(async move {
         match loading.await {
-            Ok(loaded) => table.set(loaded.and_then(|tables| tables.random().cloned()).map(Arc::new)),
+            Ok(loaded) => table.set(loaded.map(Arc::new)),
             Err(error) => tracing::warn!("directory stats: the personal rating table was not loaded: {error}"),
         }
     });
