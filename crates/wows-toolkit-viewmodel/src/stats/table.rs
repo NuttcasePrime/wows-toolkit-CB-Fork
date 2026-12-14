@@ -14,6 +14,8 @@ use super::PerformanceInfo;
 use super::PrStats;
 use crate::formatting::separate_number;
 use crate::personal_rating::PersonalRatingTables;
+#[cfg(test)]
+use crate::personal_rating::PersonalRatingData;
 use crate::personal_rating::PersonalRatingResult;
 
 /// Which statistic a row reports.
@@ -599,7 +601,8 @@ mod tests {
 
     fn summaries_of(games: &[PerGameStat], table: Option<&PersonalRatingData>) -> Vec<ShipSummary> {
         let refs: Vec<&PerGameStat> = games.iter().collect();
-        ship_summaries(&refs, table, Some("en"))
+        let tables = table.cloned().map(|random| PersonalRatingTables { random: Some(random), ..PersonalRatingTables::default() });
+        ship_summaries(&refs, tables.as_ref(), Some("en"))
     }
 
     #[test]
