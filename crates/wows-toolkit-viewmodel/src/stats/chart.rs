@@ -511,7 +511,7 @@ fn accumulated_points(
             games
                 .iter()
                 .enumerate()
-                .filter(|(_, game)| game.rating_scope().is_rated())
+                .filter(|(_, game)| tables.for_scope(game.rating_scope()).is_some())
                 .filter_map(|(index, game)| {
                     let played: Vec<&PerGameStat> = games.iter().take(index + 1).copied().collect();
                     let value = super::session_personal_rating(&played, Some(tables))?.pr;
