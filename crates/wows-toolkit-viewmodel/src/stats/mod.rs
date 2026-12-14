@@ -774,7 +774,7 @@ pub struct PerformanceInfo {
     /// `sort_key` of the most recent game, so the column sorts chronologically.
     last_played: String,
 
-    /// The Random and Ranked games alone, which the rating is scored on.
+    /// The rated games, kept separately by mode so each uses its own expected values.
     rated_random: RatedTotals,
     rated_ranked: RatedTotals,
     rated_clan: RatedTotals,
@@ -859,7 +859,7 @@ impl PerformanceInfo {
         &self.last_played
     }
 
-    /// Wins over the Random and Ranked battles that reached a result. `None`
+    /// Wins over the Random and Ranked battles that reached a result; Clan Battles remain separate for this record. `None`
     /// with none, rather than zero, which a ship played only in other modes
     /// would otherwise be sorted and coloured by.
     pub fn rated_win_rate(&self) -> Option<f64> {
