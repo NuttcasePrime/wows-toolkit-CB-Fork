@@ -26,7 +26,7 @@ use landaire_ui::TooltipProps;
 use landaire_ui::TooltipTriggerProps;
 use wows_replays::types::GameParamId;
 use wows_toolkit_icons::Glyph;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::stats::McStats;
 use wows_toolkit_viewmodel::stats::PerGameStat;
 use wows_toolkit_viewmodel::stats::table::Column;
@@ -335,7 +335,7 @@ impl ShipsCx {
 #[component]
 pub fn StatsShips(
     #[prop(into)] games: Signal<Arc<[PerGameStat]>>,
-    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingData>>>,
+    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingTables>>>,
     #[prop(into)] clearable: Signal<bool, LocalStorage>,
     on_clear_ship: UnsyncCallback<GameParamId>,
     on_leave_out_ship: UnsyncCallback<GameParamId>,
