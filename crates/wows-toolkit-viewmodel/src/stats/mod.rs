@@ -1940,7 +1940,8 @@ mod scope_tests {
             let mixed_lines = line_chart_series(&all, stat, &ships, Some(&tables), true, true);
             let rated_lines = line_chart_series(&rated, stat, &ships, Some(&tables), true, true);
             assert_eq!(mixed_lines, rated_lines, "{stat:?}");
-            assert_eq!(mixed_lines[0].points.len(), rated.len(), "{stat:?}: one point per rated game");
+            let expected_points = if stat == ChartableStat::WinRate { rated.len() - 1 } else { rated.iter().filter(|game| game.rating_scope().is_random_or_ranked()).count() };
+            assert_eq!(mixed_lines[0].points.len(), expected_points, "{stat:?}: only games with a matching rating scope contribute");
 
             let bars = bar_chart_series(&per_ship_performance_by_id(&all), stat, &ships, Some(&tables));
             let rated_bars = bar_chart_series(&per_ship_performance_by_id(&rated), stat, &ships, Some(&tables));
