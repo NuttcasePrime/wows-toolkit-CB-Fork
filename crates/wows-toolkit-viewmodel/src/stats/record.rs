@@ -1,6 +1,6 @@
 //! Win records split by the battle kinds a rating applies to.
 //!
-//! The win rate shown beside a personal rating counts Random, Ranked and Clan Battles.
+//! The win rate shown beside a personal rating counts Random and Ranked.
 //! Clan battles and other modes are kept apart so neither changes that rate.
 
 use wowsunpack::rating_scope::RatedBattle;
@@ -93,11 +93,11 @@ impl RecordBreakdown {
         record.add(game);
     }
 
-    /// Random, Ranked and Clan Battles together, which is the record a shown win rate
+    /// Random and Ranked together, which is the record a shown win rate
     /// counts. With no rated battle its win rate is `None`, and the line it
     /// would fill is left out.
     pub fn rated(&self) -> Record {
-        self.random.plus(self.ranked).plus(self.clan)
+        self.random.plus(self.ranked)
     }
 
     /// What the shown win rate counts, then each battle kind played with its
