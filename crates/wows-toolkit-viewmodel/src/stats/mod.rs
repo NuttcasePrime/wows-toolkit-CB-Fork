@@ -1690,6 +1690,8 @@ mod rating_tests {
 
     fn tables(table: PersonalRatingData) -> PersonalRatingTables { PersonalRatingTables { random: Some(table), ..PersonalRatingTables::default() } }
 
+    fn fixture_tables() -> PersonalRatingTables { tables(fixture_table()) }
+
     fn game() -> PerGameStat {
         PerGameStat {
             ship_name: "Yamato".into(),
@@ -1899,6 +1901,7 @@ mod scope_tests {
     #[test]
     fn ratings_are_computed_over_the_rated_games_alone() {
         let table = fixture_table();
+        let tables = tables(table.clone());
         let games = mixed();
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
@@ -1934,13 +1937,14 @@ mod scope_tests {
         let ships = [RATED_SHIP.into()];
 
         for stat in [ChartableStat::PersonalRating, ChartableStat::WinRate] {
-            let mixed_lines = line_chart_series(&all, stat, &ships, Some(&table), true, true);
-            let rated_lines = line_chart_series(&rated, stat, &ships, Some(&table), true, true);
+            let tables = tables(table);
+            let mixed_lines = line_chart_series(&all, stat, &ships, Some(&tables), true, true);
+            let rated_lines = line_chart_series(&rated, stat, &ships, Some(&tables), true, true);
             assert_eq!(mixed_lines, rated_lines, "{stat:?}");
             assert_eq!(mixed_lines[0].points.len(), rated.len(), "{stat:?}: one point per rated game");
 
             let bars = bar_chart_series(&per_ship_performance_by_id(&all), stat, &ships, Some(&tables));
-            let rated_bars = bar_chart_series(&per_ship_performance_by_id(&rated), stat, &ships, Some(&table));
+            let rated_bars = bar_chart_series(&per_ship_performance_by_id(&rated), stat, &ships, Some(&tables));
             assert_eq!(bars, rated_bars, "{stat:?}");
         }
     }
