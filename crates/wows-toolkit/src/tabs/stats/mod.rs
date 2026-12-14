@@ -46,6 +46,7 @@ use wows_replays::types::GameParamId;
 use wows_toolkit_config::queries;
 use wows_toolkit_icons::Glyph;
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::stats::DivisionFilter;
 use wows_toolkit_viewmodel::stats::GameLimit;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -282,7 +283,7 @@ pub fn StatsTab() -> impl IntoView {
         filters_edited: StoredValue::new(false),
         overview_asked: RwSignal::new(false),
     };
-    let personal_rating = RwSignal::new(None::<Arc<PersonalRatingData>>);
+    let personal_rating = RwSignal::new(None::<Arc<PersonalRatingTables>>);
     let load_started = StoredValue::new(false);
     let saved_filters = RwSignal::new(None::<StatsFilters>);
 
@@ -307,7 +308,7 @@ pub fn StatsTab() -> impl IntoView {
                 })
                 .await;
             match rating {
-                Ok(tables) => personal_rating.set(tables.and_then(|tables| tables.random().cloned()).map(Arc::new)),
+                Ok(tables) => personal_rating.set(tables.map(Arc::new)),
                 Err(err) => tracing::warn!("stats: the personal rating table was not read: {err}"),
             }
         });
@@ -380,7 +381,8 @@ pub fn StatsTab() -> impl IntoView {
 }
 
 /// Games made up from the loaded build's ships, or from placeholder ships before one loads.
-fn sample_games(services: Services, rating: Option<&PersonalRatingData>) -> Arc<[PerGameStat]> {
+fn sample_games(services: Services, tables: Option<&PersonalRatingTables>) -> Arc<[PerGameStat]> {
+    let rating = tables.and_then(|tables| tables.random());
     let catalog = overview::loaded_build(services)
         .map(|data| SampleCatalog::from_build(data.provider()))
         .filter(|catalog| !catalog.is_empty())
@@ -417,7 +419,7 @@ struct ChartsError {
 pub fn StatsBody(
     scope: StatsScope,
     #[prop(into)] games: Signal<Arc<[PerGameStat]>>,
-    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingData>>>,
+    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingTables>>>,
     #[prop(optional)] session: Option<SessionStats>,
     #[prop(optional, into)] reading: Option<Signal<bool, LocalStorage>>,
     #[prop(attrs)] attrs: zgui::view::Attrs,
