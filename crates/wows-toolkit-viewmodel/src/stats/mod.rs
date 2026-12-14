@@ -1321,11 +1321,14 @@ mod tests {
     }
 
     #[test]
-    fn match_contribution_is_absent_without_a_random_or_ranked_game() {
+    fn match_contribution_counts_clan_battles_but_not_other_modes() {
         let games = [rated_game("cooperative", 3_000), rated_game("clan", 1_200), rated_game("event", 900)];
         let games: Vec<&PerGameStat> = games.iter().collect();
 
-        assert_eq!(McStats::from_games(&games), None);
+        assert_eq!(
+            McStats::from_games(&games),
+            Some(McStats { min: 1_200.0, max: 1_200.0, average: 1_200.0, rated_games: 1 })
+        );
     }
 
     #[test]
@@ -1940,7 +1943,14 @@ mod scope_tests {
             let mixed_lines = line_chart_series(&all, stat, &ships, Some(&tables), true, true);
             let rated_lines = line_chart_series(&rated, stat, &ships, Some(&tables), true, true);
             assert_eq!(mixed_lines, rated_lines, "{stat:?}");
-            let expected_points = if stat == ChartableStat::WinRate { rated.len() - 1 } else { rated.iter().filter(|game| game.rating_scope().is_random_or_ranked()).count() };
+            let expected_points = match stat {
+                ChartableStat::WinRate => rated.iter().filter(|game| game.rating_scope().is_rated()).count(),
+                ChartableStat::PersonalRating => rated
+                    .iter()
+                    .filter(|game| tables.for_scope(game.rating_scope()).is_some())
+                    .count(),
+                _ => unreachable!("only rating and win rate are tested"),
+            };
             assert_eq!(mixed_lines[0].points.len(), expected_points, "{stat:?}: only games with a matching rating scope contribute");
 
             let bars = bar_chart_series(&per_ship_performance_by_id(&all), stat, &ships, Some(&tables));
