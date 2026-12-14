@@ -472,7 +472,7 @@ pub fn line_chart_series(
 /// Win rate counts the wins so far over the games so far, and personal rating
 /// is recomputed from everything played so far rather than averaged, since a
 /// rating is not the mean of the ratings it is made of. Both count Random and
-/// Ranked games alone: any other game adds no point and moves neither. Every
+/// Ranked and Clan Battles alone: any other game adds no point and moves neither. Every
 /// other statistic, survival rate included, is the mean of the games so far
 /// that recorded it; a game that did not adds no point and moves nothing.
 fn accumulated_points(
@@ -498,7 +498,7 @@ fn accumulated_points(
             let mut counted = 0u32;
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_random_or_ranked())
+                .filter(|game| game.rating_scope().is_rated())
                 .filter_map(|game| {
                     sum += stat.tally(game)?;
                     counted += 1;
