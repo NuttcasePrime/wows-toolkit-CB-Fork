@@ -41,7 +41,7 @@ use wowsunpack::game_params::types::Experience;
 use wowsunpack::rating_scope::RatingScope;
 
 use crate::personal_rating::PersonalRatingCategory;
-use crate::personal_rating::PersonalRatingData;
+use crate::personal_rating::PersonalRatingTables;
 use crate::personal_rating::PersonalRatingTables;
 use crate::personal_rating::PersonalRatingResult;
 use crate::personal_rating::ShipBattleStats;
