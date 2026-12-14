@@ -508,25 +508,13 @@ fn accumulated_points(
         }
         ChartableStat::PersonalRating => {
             let Some(tables) = rating else { return Vec::new() };
-            let mut played: HashMap<GameParamId, ShipBattleStats> = HashMap::new();
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_random_or_ranked())
-                .filter_map(|game| {
-                    let entry = played.entry(game.ship_id).or_insert(ShipBattleStats {
-                        ship_id: game.ship_id,
-                        battles: 0,
-                        damage: 0,
-                        wins: 0,
-                        frags: 0,
-                    });
-                    entry.battles += 1;
-                    entry.damage += game.damage;
-                    entry.wins += u32::from(game.is_win);
-                    entry.frags += game.frags;
-
-                    let stats: Vec<ShipBattleStats> = played.values().cloned().collect();
-                    let value = super::session_personal_rating(&games.iter().take_while(|candidate| candidate.game_time != game.game_time).copied().chain(std::iter::once(*game)).collect::<Vec<_>>(), Some(tables))?.pr;
+                .enumerate()
+                .filter(|(_, game)| game.rating_scope().is_rated())
+                .filter_map(|(index, game)| {
+                    let played: Vec<&PerGameStat> = games.iter().take(index + 1).copied().collect();
+                    let value = super::session_personal_rating(&played, Some(tables))?.pr;
                     Some(SeriesPoint { label: game.game_time.clone(), value })
                 })
                 .collect()
@@ -562,7 +550,7 @@ pub fn bar_chart_series(
     ships: &[(String, PerformanceInfo)],
     stat: ChartableStat,
     selected: &[GameParamId],
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
 ) -> Vec<ChartBar> {
     let drawn: Vec<&(String, PerformanceInfo)> =
         ships.iter().filter(|(_, info)| info.ship_id().is_none_or(|id| selected.contains(&id))).collect();
