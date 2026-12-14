@@ -1901,7 +1901,6 @@ mod scope_tests {
     #[test]
     fn ratings_are_computed_over_the_rated_games_alone() {
         let table = fixture_table();
-        let tables = tables(table.clone());
         let games = mixed();
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
@@ -1931,13 +1930,13 @@ mod scope_tests {
     #[test]
     fn charts_plot_rating_and_win_rate_over_the_rated_games_alone() {
         let table = fixture_table();
+        let tables = tables(table);
         let games = mixed();
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
         let ships = [RATED_SHIP.into()];
 
         for stat in [ChartableStat::PersonalRating, ChartableStat::WinRate] {
-            let tables = tables(table);
             let mixed_lines = line_chart_series(&all, stat, &ships, Some(&tables), true, true);
             let rated_lines = line_chart_series(&rated, stat, &ships, Some(&tables), true, true);
             assert_eq!(mixed_lines, rated_lines, "{stat:?}");
@@ -1954,6 +1953,7 @@ mod scope_tests {
     #[test]
     fn a_set_of_only_other_modes_has_no_win_rate_and_no_rating() {
         let table = fixture_table();
+        let tables = tables(table);
         let games = coop_only();
         let refs: Vec<&PerGameStat> = games.iter().collect();
         let ships = [RATED_SHIP.into()];
@@ -1973,8 +1973,8 @@ mod scope_tests {
         );
 
         for stat in [ChartableStat::PersonalRating, ChartableStat::WinRate] {
-            assert!(line_chart_series(&refs, stat, &ships, Some(&table), true, true).is_empty(), "{stat:?}");
-            let bars = bar_chart_series(&per_ship_performance_by_id(&refs), stat, &ships, Some(&table));
+            assert!(line_chart_series(&refs, stat, &ships, Some(&tables), true, true).is_empty(), "{stat:?}");
+            let bars = bar_chart_series(&per_ship_performance_by_id(&refs), stat, &ships, Some(&tables));
             assert!(bars.is_empty(), "{stat:?}");
         }
 
