@@ -1905,7 +1905,7 @@ mod scope_tests {
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
 
-        let tables = tables(table);
+        let tables = tables(table.clone());
         let session = session_personal_rating(&all, Some(&tables)).expect("the rated games rate");
         assert_eq!(Some(session.clone()), session_personal_rating(&rated, Some(&tables)));
         let every_game = table
