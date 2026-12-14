@@ -66,7 +66,7 @@ pub fn validate_finalize_target(current_exe: &Path, replaced: &Path) -> Result<P
 }
 
 /// Where the app's own releases are published.
-pub const RELEASES_URL: &str = "https://api.github.com/repos/landaire/wows-toolkit/releases?per_page=100";
+pub const RELEASES_URL: &str = "https://api.github.com/repos/NuttcasePrime/wows-toolkit-CB-Fork/releases?per_page=100";
 
 /// A published release, as much of it as an update needs.
 #[derive(Debug, Clone, serde::Deserialize)]
