@@ -485,7 +485,7 @@ fn accumulated_points(
             let mut wins = 0u64;
             games
                 .iter()
-                .filter(|game| game.rating_scope().is_random_or_ranked())
+                .filter(|game| game.rating_scope().is_rated())
                 .enumerate()
                 .map(|(index, game)| {
                     wins += u64::from(game.is_win);
