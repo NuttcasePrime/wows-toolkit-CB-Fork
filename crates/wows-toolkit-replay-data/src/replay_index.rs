@@ -252,6 +252,32 @@ impl IndexOneError {
     }
 }
 
+/// Stores a replay's anonymized Clan Battle sample and refreshes the local table
+/// when a new arena is accepted. Called from both the bulk folder scan and the
+/// single-replay indexing path so initial imports contribute just like live updates.
+fn persist_clan_battle_contribution(
+    runtime: &tokio::runtime::Runtime,
+    pool: &SqlitePool,
+    batch: Option<&crate::clan_battle_data::ClanBattleContributionBatch>,
+) {
+    let Some(batch) = batch else { return };
+
+    match runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
+        Ok(true) => {
+            if let (Some(region), Some(storage_dir)) = (batch.region.as_deref(), wows_toolkit_config::storage_dir()) {
+                let output = storage_dir.join(format!("expected_values_{region}_clan_battles.json"));
+                if let Err(err) = runtime.block_on(crate::clan_battle_data::generate_expected_values(pool, region, 1, &output)) {
+                    tracing::warn!(%region, "Clan Battle expected values were not regenerated: {err}");
+                }
+            }
+        }
+        Ok(false) => {}
+        Err(err) => {
+            tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
+        }
+    }
+}
+
 /// Parses one replay and stores what it says, writing its battle details over the saved
 /// session's game for it as well when `session_games` holds the battle.
 ///
@@ -273,24 +299,7 @@ pub fn index_one(
     // of the player table, which the index never reads.
     let parsed = parse_replay(path, game_data, None).map_err(IndexOneError::Parse)?;
 
-    // Clan Battle samples are local-only and anonymized. A duplicate arena from
-    // another player's replay is ignored by the sample store's battle key.
-    if let Some(batch) = parsed.clan_battle_contribution.as_ref() {
-        match runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
-            Ok(true) => {
-                if let (Some(region), Some(storage_dir)) = (batch.region.as_deref(), wows_toolkit_config::storage_dir()) {
-                    let output = storage_dir.join(format!("expected_values_{region}_clan_battles.json"));
-                    if let Err(err) = runtime.block_on(crate::clan_battle_data::generate_expected_values(pool, region, 1, &output)) {
-                        tracing::warn!(%region, "Clan Battle expected values were not regenerated: {err}");
-                    }
-                }
-            }
-            Ok(false) => {}
-            Err(err) => {
-                tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
-            }
-        }
-    }
+    persist_clan_battle_contribution(runtime, pool, parsed.clan_battle_contribution.as_ref());
 
     let read = SessionRead { session_stat: parsed.session_stat.as_ref(), session_games };
     store_read(runtime, pool, path, parsed.indexable, read, personal_rating, source_id, indexed_at, mode)
@@ -577,6 +586,7 @@ pub fn build_folder_index(
         let read = parse_replay(&path, game_data, personal_rating).map_err(IndexOneError::Parse);
         let stored = read.and_then(|parsed| {
             on_read(&path, &parsed);
+            persist_clan_battle_contribution(runtime, pool, parsed.clan_battle_contribution.as_ref());
             let write_mode = mode.write_mode();
             let session = SessionRead { session_stat: parsed.session_stat.as_ref(), session_games: &session_games };
             let battle = parsed.indexable;
