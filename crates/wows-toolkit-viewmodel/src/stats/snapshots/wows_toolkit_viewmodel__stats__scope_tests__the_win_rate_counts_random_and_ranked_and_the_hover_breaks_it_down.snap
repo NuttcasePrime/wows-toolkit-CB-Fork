@@ -20,7 +20,7 @@ RecordBreakdown {
     },
     other: Record {
         wins: 3,
-        losses: 1,
+        losses: 0,
         draws: 0,
     },
 }
@@ -30,4 +30,4 @@ Win rate counts only Random and Ranked battles
 Random: 66.7% (battles: 3)
 Ranked: 0.0% (battles: 1)
 Clan Battles: 0.0% (battles: 1)
-Other: 75.0% (battles: 4)
+Other: 100.0% (battles: 3)
