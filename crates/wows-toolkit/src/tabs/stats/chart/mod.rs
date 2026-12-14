@@ -23,7 +23,7 @@ use landaire_ui::TooltipTriggerProps;
 use thiserror::Error;
 use wows_replays::types::GameParamId;
 use wows_toolkit_icons::Glyph;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::stats::DivisionFilter;
 use wows_toolkit_viewmodel::stats::PerGameStat;
 use wows_toolkit_viewmodel::stats::StatsFilters;
@@ -273,7 +273,7 @@ pub fn StatsChart(
     settings: RwSignal<ChartSettings>,
     #[prop(into)] games: Signal<Arc<[PerGameStat]>>,
     #[prop(into)] filters: Signal<StatsFilters>,
-    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingData>>>,
+    #[prop(into)] personal_rating: Signal<Option<Arc<PersonalRatingTables>>>,
 ) -> impl IntoView {
     install_stylesheet(SHEET, CSS);
     let locale = Services::current().locale;
