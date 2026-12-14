@@ -12,7 +12,7 @@ use wt_translations::t;
 
 use super::PerGameStat;
 use super::PerformanceInfo;
-use crate::personal_rating::PersonalRatingData;
+use crate::personal_rating::PersonalRatingTables;
 use crate::personal_rating::ShipBattleStats;
 
 /// A statistic a chart can plot.
@@ -435,7 +435,7 @@ pub fn line_chart_series(
     games: &[&PerGameStat],
     stat: ChartableStat,
     selected: &[GameParamId],
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
     running: bool,
     combined: bool,
 ) -> Vec<ChartSeries> {
@@ -478,7 +478,7 @@ pub fn line_chart_series(
 fn accumulated_points(
     games: &[&PerGameStat],
     stat: ChartableStat,
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
 ) -> Vec<SeriesPoint> {
     match stat {
         ChartableStat::WinRate => {
@@ -507,7 +507,7 @@ fn accumulated_points(
                 .collect()
         }
         ChartableStat::PersonalRating => {
-            let Some(table) = rating else { return Vec::new() };
+            let Some(tables) = rating else { return Vec::new() };
             let mut played: HashMap<GameParamId, ShipBattleStats> = HashMap::new();
             games
                 .iter()
@@ -526,7 +526,7 @@ fn accumulated_points(
                     entry.frags += game.frags;
 
                     let stats: Vec<ShipBattleStats> = played.values().cloned().collect();
-                    let value = table.calculate_pr(&stats)?.pr;
+                    let value = super::session_personal_rating(&games.iter().take_while(|candidate| candidate.game_time != game.game_time).copied().chain(std::iter::once(*game)).collect::<Vec<_>>(), Some(tables))?.pr;
                     Some(SeriesPoint { label: game.game_time.clone(), value })
                 })
                 .collect()
