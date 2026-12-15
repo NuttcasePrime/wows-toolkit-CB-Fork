@@ -123,7 +123,7 @@ pub struct ExpectedValuesMetadata {
     pub mode: Option<String>,
     pub game_version: Option<String>,
     pub season: Option<String>,
-    #[serde(default)
+    #[serde(default)]
     pub ship_samples: HashMap<String, u64>,
 }
 
