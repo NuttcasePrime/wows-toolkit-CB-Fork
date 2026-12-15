@@ -154,6 +154,82 @@ pub async fn persist_batch(pool: &SqlitePool, batch: &ClanBattleContributionBatc
 }
 
 
+/// Stores local-only player history for every human in a Clan Battle replay.
+///
+/// This is deliberately separate from the anonymized contribution batch above:
+/// account IDs never enter the public expected-values dataset. Duplicate
+/// perspectives share the battle/account key; a later perspective may fill an
+/// MC value that the first perspective could not calculate.
+pub async fn persist_local_player_history(
+    pool: &SqlitePool,
+    arena_id: ArenaId,
+    report: &NormalizedBattleReport,
+) -> Result<u64, sqlx::Error> {
+    if report.metadata.rating_scope() != RatingScope::Rated(RatedBattle::Clan) {
+        return Ok(0);
+    }
+
+    let Some(self_player) = report.players.iter().find(|player| player.is_self) else {
+        return Ok(0);
+    };
+    let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(|realm| {
+        match realm.to_ascii_lowercase().as_str() {
+            "com" => "na".to_owned(),
+            other => other.to_owned(),
+        }
+    });
+    let timestamp = report.metadata.timestamp.to_string();
+    let battle_key = format!(
+        "{}:{}:{}",
+        region.as_deref().unwrap_or("unknown"),
+        timestamp,
+        arena_id.raw()
+    );
+    let game_version = format!("{:?}", report.metadata.version);
+    let mut tx = pool.begin().await?;
+    let mut stored = 0_u64;
+
+    for player in report.players.iter().filter(|player| !player.is_bot && !player.is_test_ship) {
+        let account_id = player.db_id.raw() as i64;
+        // Account zero is reserved for bots. Do not retain an unusable identity.
+        if account_id == 0 {
+            continue;
+        }
+        let damage = player.server_results.as_ref().and_then(|results| results.damage);
+        let mc = player.match_contribution.as_ref().map(|result| result.mc).filter(|value| value.is_finite());
+        let mc_version = player.match_contribution.as_ref().map(|result| format!("{:?}", result.version));
+        if damage.is_none() && mc.is_none() {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO local_clan_battle_player_history
+             (battle_key, account_id, ship_id, region, played_at, game_version,
+              game_mode, damage, match_contribution, match_contribution_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'clan_battles', ?7, ?8, ?9)
+             ON CONFLICT(battle_key, account_id) DO UPDATE SET
+                damage = COALESCE(local_clan_battle_player_history.damage, excluded.damage),
+                match_contribution = COALESCE(local_clan_battle_player_history.match_contribution, excluded.match_contribution),
+                match_contribution_version = COALESCE(local_clan_battle_player_history.match_contribution_version, excluded.match_contribution_version)",
+        )
+        .bind(&battle_key)
+        .bind(account_id)
+        .bind(player.ship_id.raw() as i64)
+        .bind(&region)
+        .bind(&timestamp)
+        .bind(&game_version)
+        .bind(damage.map(|value| value as i64))
+        .bind(mc)
+        .bind(mc_version)
+        .execute(&mut *tx)
+        .await?;
+        stored += 1;
+    }
+
+    tx.commit().await?;
+    Ok(stored)
+}
+
 /// Builds the runtime Clan Battles expected-values table from local replay samples.
 ///
 /// The table uses the exact same fields and win-rate units as the Wargaming
