@@ -164,6 +164,7 @@ pub async fn persist_local_player_history(
     pool: &SqlitePool,
     arena_id: ArenaId,
     report: &NormalizedBattleReport,
+    expected_values_timestamp: Option<u64>,
 ) -> Result<u64, sqlx::Error> {
     if report.metadata.rating_scope() != RatingScope::Rated(RatedBattle::Clan) {
         return Ok(0);
@@ -198,19 +199,16 @@ pub async fn persist_local_player_history(
         let damage = player.server_results.as_ref().and_then(|results| results.damage);
         let mc = player.match_contribution.as_ref().map(|result| result.mc).filter(|value| value.is_finite());
         let mc_version = player.match_contribution.as_ref().map(|result| format!("{:?}", result.version));
-        if damage.is_none() && mc.is_none() {
-            continue;
-        }
-
         sqlx::query(
             "INSERT INTO local_clan_battle_player_history
              (battle_key, account_id, ship_id, region, played_at, game_version,
-              game_mode, damage, match_contribution, match_contribution_version)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'clan_battles', ?7, ?8, ?9)
+              game_mode, damage, match_contribution, match_contribution_version, expected_values_timestamp)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'clan_battles', ?7, ?8, ?9, ?10)
              ON CONFLICT(battle_key, account_id) DO UPDATE SET
                 damage = COALESCE(local_clan_battle_player_history.damage, excluded.damage),
                 match_contribution = COALESCE(local_clan_battle_player_history.match_contribution, excluded.match_contribution),
-                match_contribution_version = COALESCE(local_clan_battle_player_history.match_contribution_version, excluded.match_contribution_version)",
+                match_contribution_version = COALESCE(local_clan_battle_player_history.match_contribution_version, excluded.match_contribution_version),
+                expected_values_timestamp = COALESCE(local_clan_battle_player_history.expected_values_timestamp, excluded.expected_values_timestamp)",
         )
         .bind(&battle_key)
         .bind(account_id)
@@ -221,6 +219,7 @@ pub async fn persist_local_player_history(
         .bind(damage.map(|value| value as i64))
         .bind(mc)
         .bind(mc_version)
+        .bind(expected_values_timestamp.filter(|_| mc.is_some()).map(|value| value as i64))
         .execute(&mut *tx)
         .await?;
         stored += 1;
