@@ -23,6 +23,7 @@ mod raw_json;
 pub(crate) mod tests;
 pub mod timeline;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -40,6 +41,7 @@ use wows_core::pseudonym::NameDisplay;
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_toolkit_config::ReplayExportFormat;
 use wows_toolkit_config::index::query;
+use wows_toolkit_replay_data::clan_battle_data::local_player_ship_history;
 use wows_toolkit_replay_data::columns::ReplayColumn;
 use wows_toolkit_replay_data::error::ReplayLoadError;
 use wows_toolkit_replay_data::load::LoadedGameData;
@@ -779,6 +781,7 @@ pub fn ReplayPanel(
         let Some(loaded) = state.with(LoadState::loaded) else { return };
         load_twitch_candidates(services, owner.get_value(), loaded.model.clone());
         load_twitch_history(services, owner.get_value(), loaded.model.clone());
+        load_local_clan_history(services, owner.get_value(), loaded.model.clone());
     });
 
     let read = move |cause: Option<ReparseCause>| {
@@ -1438,6 +1441,44 @@ fn load_twitch_history(services: Services, owner: Option<Owner>, model: ArcRwSig
         }
 
         model.update(|model| *model = edited_model(model, |model| model.populate_twitch_history(&history)));
+    });
+}
+
+/// Loads the local per-player Clan Battles history for every human in the replay.
+fn load_local_clan_history(
+    services: Services,
+    owner: Option<Owner>,
+    model: ArcRwSignal<Rc<ReplayReportModel>>,
+) {
+    let Some(pool) = services.settings.pool() else { return };
+    let (keys, before_timestamp) = model.with_untracked(|model| {
+        (model.local_clan_history_keys(), model.timestamp.to_string())
+    });
+    if keys.is_empty() { return; }
+
+    spawn_in(owner, async move {
+        let found = services.on_tokio(async move {
+            let mut history = HashMap::new();
+            for (account_id, ship_id) in keys {
+                let record = local_player_ship_history(
+                    &pool, account_id, ship_id, Some("na"), &before_timestamp,
+                ).await?;
+                history.insert((account_id, ship_id), record);
+            }
+            Ok::<_, sqlx::Error>(history)
+        }).await;
+        let history = match found {
+            Ok(Ok(history)) => history,
+            Ok(Err(err)) => {
+                tracing::warn!("replay panel: local Clan Battle history lookup failed: {err}");
+                return;
+            }
+            Err(err) => {
+                tracing::warn!("replay panel: local Clan Battle history lookup did not complete: {err}");
+                return;
+            }
+        };
+        model.update(|model| *model = edited_model(model, |model| model.populate_local_clan_history(&history)));
     });
 }
 
