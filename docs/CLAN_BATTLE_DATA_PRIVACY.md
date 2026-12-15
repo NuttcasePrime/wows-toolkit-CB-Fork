@@ -38,7 +38,7 @@ The local player-history table and the expected-value sample tables are delibera
 
 These Clan Battles records are stored locally by the application. This feature does not automatically upload local player history, account IDs, or replay files.
 
-The public expected-values dataset is a separate, aggregate-oriented artifact. It is not a copy of the local player-history table. Any future clan-wide database, import/export workflow, or voluntary contribution tool will require a separate, explicit design and clear disclosure of what is shared. None of those future sharing workflows is enabled by this implementation.
+Expected values are generated locally from the separate aggregate-oriented sample tables. Any future public or shared expected-values dataset should be built from aggregate artifacts, not from the local player-history table. Any future clan-wide database, import/export workflow, or voluntary contribution tool will require a separate, explicit design and clear disclosure of what is shared. None of those future sharing workflows is enabled by this implementation.
 
 ## Why the account ID is retained locally
 
