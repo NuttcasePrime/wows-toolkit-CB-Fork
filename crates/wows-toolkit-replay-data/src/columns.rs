@@ -908,7 +908,7 @@ mod tests {
         let row = base_row(1, Relation::new(0), true);
         let cell = cell_value(&row, ReplayColumn::Confidence, false);
         assert_eq!(cell.text, "N/A");
-        assert_eq!(cell.color, None);
+        assert_eq!(cell.color, Some(ColorRole::Muted));
     }
 
     #[test]
