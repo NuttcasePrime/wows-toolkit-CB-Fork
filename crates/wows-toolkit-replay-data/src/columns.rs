@@ -385,6 +385,8 @@ pub struct StoredArrangement {
 /// layer (Milestone 2's palette resolver). Never an actual RGBA/HSLA value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorRole {
+    /// Muted neutral text for an applicable value that is unavailable.
+    Muted,
     /// Team/division-relative player color for stat cells and (via
     /// `PlayerColorKind::Abuser`) the name cell.
     Player(PlayerColorKind),
@@ -545,13 +547,13 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
         ReplayColumn::PersonalRating => match row.personal_rating.as_ref() {
             Some(pr) if pr.pr.is_finite() => CellValue::colored(format!("{:.0}", pr.pr), ColorRole::PrTier(pr.category))
                 .with_hover(pr.category.name()),
-            Some(_) => CellValue::plain("N/A").with_hover("Personal Rating is unavailable because its result is non-finite."),
+            Some(_) => CellValue::colored("N/A", ColorRole::Muted).with_hover("Personal Rating is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
         ReplayColumn::MatchContribution => match row.match_contribution.as_ref() {
             Some(mc) if mc.mc.is_finite() => CellValue::colored(format!("{:.0}", mc.mc), ColorRole::PrTier(mc.category))
                 .with_hover(mc.category.name()),
-            Some(_) => CellValue::plain("N/A").with_hover("Match Contribution is unavailable because its result is non-finite."),
+            Some(_) => CellValue::colored("N/A", ColorRole::Muted).with_hover("Match Contribution is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
         ReplayColumn::Confidence => confidence_cell(row),
@@ -639,7 +641,7 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
         return CellValue::plain(DASH).with_hover("Confidence does not apply to this battle type.");
     }
     let Some(assessment) = row.confidence.as_ref() else {
-        return CellValue::plain("N/A").with_hover(
+        return CellValue::colored("N/A", ColorRole::Muted).with_hover(
             "Confidence is unavailable because no applicable mode-specific benchmark exists for this ship.",
         );
     };
