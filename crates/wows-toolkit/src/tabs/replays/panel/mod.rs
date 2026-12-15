@@ -790,7 +790,7 @@ pub fn ReplayPanel(
         // Track the rating signal as well as the loaded replay. A table can
         // arrive after the panel opens, in which case historical MC should
         // be refreshed against that table's exact expected-values snapshot.
-        let rating = history_rating.and_then(|signal| signal.get()).or_else(|| rating_now.get_value());
+        let rating = history_rating.as_ref().and_then(|signal| signal.get()).or_else(|| rating_now.get_value());
         load_local_clan_history(
             services,
             owner.get_value(),
