@@ -272,7 +272,7 @@ pub async fn local_player_ship_history(
         "SELECT damage, match_contribution
          FROM local_clan_battle_player_history
          WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
-           AND game_mode = 'clan_battles'
+           AND game_mode = 'clan_battles' AND played_at < ?4
          ORDER BY played_at DESC, battle_key DESC LIMIT 10",
     )
     .bind(account_id as i64)
