@@ -670,7 +670,7 @@ impl ReplayReportModel {
                 .map(|mode| mode.eq_ignore_ascii_case(expected_mode))
                 .unwrap_or(true);
             let game_version_matches = match table.benchmark_game_versions() {
-                [version] => Some(version == &replay_version),
+                [version] if !replay_version.is_empty() => Some(version == &replay_version),
                 _ => None,
             };
             let benchmark_age_days = table.expected_values_timestamp().and_then(|timestamp| {
