@@ -59,6 +59,7 @@ use wowsunpack::game_params::types::KnownCrewSkill;
 use wowsunpack::game_params::types::Species;
 use wowsunpack::rating_scope::RatingScope;
 
+use crate::clan_battle_data::LocalPlayerShipHistory;
 use crate::columns::ReplayColumn;
 use crate::damage_mix::DamageLine;
 use crate::fire_chance::FireChance;
@@ -269,6 +270,8 @@ pub struct PlayerRow {
     /// [`ReplayReportModel::populate_twitch_history`] runs, for a player never
     /// matched, and always for bots and the self row.
     pub twitch_history: Option<TwitchHistory>,
+    /// Earlier Clan Battles in this installation, keyed by account and ship.
+    pub local_clan_history: Option<LocalPlayerShipHistory>,
 }
 
 impl PlayerRow {
@@ -652,6 +655,27 @@ impl ReplayReportModel {
 
     /// Puts each row's earlier Twitch chat matches on it, from `history` keyed
     /// by account.
+    /// Account/ship keys for every human player in this replay, including both teams.
+    pub fn local_clan_history_keys(&self) -> Vec<(u64, u64)> {
+        self.rows.iter().filter(|row| !row.is_bot && row.db_id.raw() != 0)
+            .filter_map(|row| Some((row.db_id.raw(), row.ship_id?.raw())))
+            .collect()
+    }
+
+    /// Attaches local-only historical context to each player's row.
+    pub fn populate_local_clan_history(
+        &mut self,
+        history: &HashMap<(u64, u64), LocalPlayerShipHistory>,
+    ) {
+        for row in &mut self.rows {
+            row.local_clan_history = if row.is_bot || row.db_id.raw() == 0 {
+                None
+            } else {
+                row.ship_id.and_then(|ship| history.get(&(row.db_id.raw(), ship.raw())).cloned())
+            };
+        }
+    }
+
     pub fn populate_twitch_history(&mut self, history: &HashMap<AccountId, TwitchHistory>) {
         for row in &mut self.rows {
             row.twitch_history = shows_twitch_history(row).then(|| history.get(&row.db_id).cloned()).flatten();
@@ -987,6 +1011,7 @@ impl PlayerRow {
             connection: np.connection.clone(),
             twitch_candidates: Vec::new(),
             twitch_history: None,
+            local_clan_history: None,
         }
     }
 }
