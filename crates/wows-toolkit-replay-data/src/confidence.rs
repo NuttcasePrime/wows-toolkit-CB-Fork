@@ -24,6 +24,11 @@ pub struct ConfidenceInputs {
     pub benchmark_metric_coverage: f64,
     pub replay_complete: bool,
     pub match_metric_coverage: f64,
+    pub benchmark_source: Option<String>,
+    pub benchmark_mode: Option<String>,
+    pub benchmark_region: Option<String>,
+    pub benchmark_game_version: Option<String>,
+    pub benchmark_season: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,6 +47,11 @@ pub struct ConfidenceAssessment {
     pub benchmark_score: f64,
     pub match_quality_score: f64,
     pub factors: Vec<ConfidenceFactor>,
+    pub benchmark_source: Option<String>,
+    pub benchmark_mode: Option<String>,
+    pub benchmark_region: Option<String>,
+    pub benchmark_game_version: Option<String>,
+    pub benchmark_season: Option<String>,
 }
 
 impl ConfidenceAssessment {
@@ -84,7 +94,14 @@ impl ConfidenceAssessment {
         let factors = benchmark_factors.into_iter().chain(match_factors)
             .map(|(name, score, weight, known)| ConfidenceFactor { name, score, weight, known })
             .collect();
-        Some(Self { score, label, benchmark_score, match_quality_score, factors })
+        Some(Self {
+            score, label, benchmark_score, match_quality_score, factors,
+            benchmark_source: input.benchmark_source,
+            benchmark_mode: input.benchmark_mode,
+            benchmark_region: input.benchmark_region,
+            benchmark_game_version: input.benchmark_game_version,
+            benchmark_season: input.benchmark_season,
+        })
     }
 }
 
@@ -121,6 +138,11 @@ mod tests {
             game_version_matches: Some(true), region_matches: Some(true),
             mode_matches: true, benchmark_metric_coverage: 1.0,
             replay_complete: true, match_metric_coverage: 1.0,
+            benchmark_source: Some("fixture".to_owned()),
+            benchmark_mode: Some("random".to_owned()),
+            benchmark_region: Some("na".to_owned()),
+            benchmark_game_version: None,
+            benchmark_season: None,
         }
     }
 
