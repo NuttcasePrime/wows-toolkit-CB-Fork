@@ -387,7 +387,7 @@ fn confidence_cell(row: &TableRow, cx: TableCx) -> AnyView {
             let line = line.to_owned();
             AnyView::new(view! { text {{line}} })
         }).collect();
-    let history = row.row.local_clan_history.clone();
+    let history = (!row.row.should_hide_stats() || row.debug).then(|| row.row.local_clan_history.clone()).flatten();
 
     AnyView::new(view! {
         Tooltip {
