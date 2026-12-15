@@ -73,9 +73,9 @@ impl ConfidenceAssessment {
 
         // Harmonic mean prevents a strong benchmark masking an incomplete
         // replay, or vice versa.
-        let score = if benchmark_score + match_quality_score > 0.0 {
+        let score = (if benchmark_score + match_quality_score > 0.0 {
             2.0 * benchmark_score * match_quality_score / (benchmark_score + match_quality_score)
-        } else { 0.0 }.clamp(0.0, 10.0);
+        } else { 0.0 }).clamp(0.0, 10.0);
 
         let label = if score >= 7.0 { ConfidenceLabel::High }
             else if score >= 4.0 { ConfidenceLabel::Moderate }
