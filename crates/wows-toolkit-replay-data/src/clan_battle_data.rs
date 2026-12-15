@@ -98,7 +98,7 @@ pub fn collect_clan_battle(
         played_at: timestamp,
         map: report.metadata.map.clone(),
         game_mode: report.metadata.game_mode.clone(),
-        game_version: format!("{:?}", report.metadata.version),
+        game_version: report.metadata.version.to_path(),
         season: None,
         players,
     })
@@ -186,7 +186,7 @@ pub async fn persist_local_player_history(
         timestamp,
         arena_id.raw()
     );
-    let game_version = format!("{:?}", report.metadata.version);
+    let game_version = report.metadata.version.to_path();
     let mut tx = pool.begin().await?;
     let mut stored = 0_u64;
 
