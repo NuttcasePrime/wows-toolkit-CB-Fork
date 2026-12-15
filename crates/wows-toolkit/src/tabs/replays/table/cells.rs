@@ -96,6 +96,7 @@ pub(super) fn cell(col: ReplayColumn, row: &TableRow, cx: TableCx) -> AnyView {
 /// The CSS colour a role is drawn in.
 pub(super) fn role_color(role: ColorRole) -> String {
     match role {
+        ColorRole::Muted => "var(--wt-color-text-dim)".to_owned(),
         ColorRole::Player(kind) => player_color(kind).to_owned(),
         ColorRole::PrTier(category) => format!("var(--wt-pr-{}-text)", rating_band_name(category)),
         ColorRole::PrTierTint(category) => format!("var(--wt-pr-{}-hue)", rating_band_name(category)),
