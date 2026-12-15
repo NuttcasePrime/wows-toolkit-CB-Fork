@@ -911,8 +911,19 @@ mod tests {
 
     #[test]
     fn confidence_is_separate_from_the_pr_tier_color() {
+        let confidence = crate::confidence::ConfidenceAssessment::calculate(crate::confidence::ConfidenceInputs {
+            sample_count: Some(100),
+            benchmark_age_days: Some(10.0),
+            game_version_matches: Some(true),
+            region_matches: Some(true),
+            mode_matches: true,
+            benchmark_metric_coverage: 1.0,
+            replay_complete: true,
+            match_metric_coverage: 1.0,
+        }).unwrap();
         let row = PlayerRow {
             personal_rating: Some(PersonalRatingResult::new(1600.0)),
+            confidence: Some(confidence),
             ..base_row(1, Relation::new(0), true)
         };
         let cell = cell_value(&row, ReplayColumn::Confidence, false);
