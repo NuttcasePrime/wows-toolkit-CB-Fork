@@ -249,17 +249,19 @@ pub async fn local_player_ship_history(
     account_id: u64,
     ship_id: u64,
     region: Option<&str>,
+    before_timestamp: &str,
 ) -> Result<LocalPlayerShipHistory, sqlx::Error> {
     let summary = sqlx::query(
         "SELECT COUNT(*) AS matches, AVG(CAST(damage AS REAL)) AS average_damage,
                 AVG(match_contribution) AS average_mc
          FROM local_clan_battle_player_history
          WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
-           AND game_mode = 'clan_battles'",
+           AND game_mode = 'clan_battles' AND played_at < ?4",
     )
     .bind(account_id as i64)
     .bind(ship_id as i64)
     .bind(region)
+    .bind(before_timestamp)
     .fetch_one(pool)
     .await?;
     let total_matches: i64 = summary.try_get("matches")?;
@@ -276,6 +278,7 @@ pub async fn local_player_ship_history(
     .bind(account_id as i64)
     .bind(ship_id as i64)
     .bind(region)
+    .bind(before_timestamp)
     .fetch_all(pool)
     .await?;
 
