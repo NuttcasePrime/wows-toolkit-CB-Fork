@@ -250,17 +250,22 @@ pub async fn local_player_ship_history(
     ship_id: u64,
     region: Option<&str>,
     before_timestamp: &str,
+    mc_version: Option<&str>,
+    expected_values_timestamp: Option<u64>,
 ) -> Result<LocalPlayerShipHistory, sqlx::Error> {
     let summary = sqlx::query(
         "SELECT COUNT(*) AS matches, AVG(CAST(damage AS REAL)) AS average_damage,
-                AVG(match_contribution) AS average_mc
+                AVG(CASE WHEN match_contribution_version = ?4 AND expected_values_timestamp = ?5
+                         THEN match_contribution END) AS average_mc
          FROM local_clan_battle_player_history
          WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
-           AND game_mode = 'clan_battles' AND played_at < ?4",
+           AND game_mode = 'clan_battles' AND played_at < ?6",
     )
     .bind(account_id as i64)
     .bind(ship_id as i64)
     .bind(region)
+    .bind(mc_version)
+    .bind(expected_values_timestamp.map(|value| value as i64))
     .bind(before_timestamp)
     .fetch_one(pool)
     .await?;
@@ -269,15 +274,19 @@ pub async fn local_player_ship_history(
     let average_match_contribution: Option<f64> = summary.try_get("average_mc")?;
 
     let recent = sqlx::query(
-        "SELECT damage, match_contribution
+        "SELECT damage,
+                CASE WHEN match_contribution_version = ?4 AND expected_values_timestamp = ?5
+                     THEN match_contribution END AS match_contribution
          FROM local_clan_battle_player_history
          WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
-           AND game_mode = 'clan_battles' AND played_at < ?4
+           AND game_mode = 'clan_battles' AND played_at < ?6
          ORDER BY played_at DESC, battle_key DESC LIMIT 10",
     )
     .bind(account_id as i64)
     .bind(ship_id as i64)
     .bind(region)
+    .bind(mc_version)
+    .bind(expected_values_timestamp.map(|value| value as i64))
     .bind(before_timestamp)
     .fetch_all(pool)
     .await?;
