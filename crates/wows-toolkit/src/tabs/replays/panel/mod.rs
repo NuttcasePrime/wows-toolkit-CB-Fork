@@ -1474,7 +1474,7 @@ fn load_local_clan_history(
             for (account_id, ship_id) in keys {
                 let record = local_player_ship_history(
                     &pool, account_id, ship_id, Some("na"), &before_timestamp,
-                    Some(&mc_version), expected_values_timestamp,
+                    Some(mc_version.as_str()), expected_values_timestamp,
                 ).await?;
                 history.insert((account_id, ship_id), record);
             }
