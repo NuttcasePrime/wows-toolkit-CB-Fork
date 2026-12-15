@@ -688,6 +688,17 @@ impl ReplayReportModel {
                 benchmark_metric_coverage: benchmark_coverage,
                 replay_complete,
                 match_metric_coverage: available_match_inputs as f64 / 4.0,
+                benchmark_source: table.benchmark_source().map(str::to_owned).or_else(|| {
+                    match row.rating_scope {
+                        RatingScope::Rated(RatedBattle::Random) => Some("WoWS Numbers".to_owned()),
+                        RatingScope::Rated(RatedBattle::Clan) => Some("Local replay samples".to_owned()),
+                        _ => None,
+                    }
+                }),
+                benchmark_mode: table.benchmark_mode().map(str::to_owned).or_else(|| Some(expected_mode.to_owned())),
+                benchmark_region: table.benchmark_region().map(str::to_owned),
+                benchmark_game_version: table.benchmark_game_version().map(str::to_owned),
+                benchmark_season: table.benchmark_season().map(str::to_owned),
             });
         }
     }
