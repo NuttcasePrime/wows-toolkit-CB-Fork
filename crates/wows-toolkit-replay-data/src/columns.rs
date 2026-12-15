@@ -652,13 +652,19 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
         assessment.benchmark_score, assessment.match_quality_score
     );
     let context_value = |value: Option<&str>| value.unwrap_or("Unknown");
+    let sample_count = assessment.sample_count.map(|count| count.to_string()).unwrap_or_else(|| "Unknown".to_owned());
+    let benchmark_age = assessment.benchmark_age_days
+        .map(|days| format!("{days:.0} days"))
+        .unwrap_or_else(|| "Unknown".to_owned());
     hover.push_str(&format!(
-        "\nBenchmark source: {}\nBenchmark mode: {}\nBenchmark region: {}\nBenchmark game version: {}\nBenchmark season: {}",
+        "\nBenchmark source: {}\nBenchmark mode: {}\nBenchmark region: {}\nBenchmark game version: {}\nBenchmark season: {}\nBenchmark sample count: {}\nBenchmark age: {}",
         context_value(assessment.benchmark_source.as_deref()),
         context_value(assessment.benchmark_mode.as_deref()),
         context_value(assessment.benchmark_region.as_deref()),
         context_value(assessment.benchmark_game_version.as_deref()),
         context_value(assessment.benchmark_season.as_deref()),
+        sample_count,
+        benchmark_age,
     ));
     for factor in &assessment.factors {
         let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
