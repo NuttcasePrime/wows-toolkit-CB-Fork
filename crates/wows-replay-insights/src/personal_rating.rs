@@ -121,6 +121,7 @@ pub struct ExpectedValuesMetadata {
     pub source: Option<String>,
     pub region: Option<String>,
     pub mode: Option<String>,
+    #[serde(default)]
     pub ship_samples: HashMap<String, u64>,
 }
 
@@ -327,6 +328,19 @@ mod tests {
         let mut pr = PersonalRatingData::new();
         pr.load(fixture_data());
         pr
+    }
+
+    #[test]
+    fn expected_values_metadata_exposes_sample_count_and_provenance() {
+        let mut table = PersonalRatingData::new();
+        table.load_from_bytes(br#"{"time":100,"data":{"42":{"average_damage_dealt":1.0,"average_frags":1.0,"win_rate":50.0}}}"#)
+            .unwrap();
+        table.load_metadata_from_bytes(br#"{"generated_at":200,"source":"local_replays","region":"na","mode":"clan_battles","ship_samples":{"42":7}}"#)
+            .unwrap();
+        assert_eq!(table.sample_count(42u64.into()), Some(7));
+        assert_eq!(table.benchmark_region(), Some("na"));
+        assert_eq!(table.benchmark_mode(), Some("clan_battles"));
+        assert_eq!(table.expected_values_timestamp(), Some(200));
     }
 
     #[test]
