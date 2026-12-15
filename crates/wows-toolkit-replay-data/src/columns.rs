@@ -658,7 +658,7 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
     let factors: Vec<String> = assessment.factors.iter().map(factor_text).collect();
     let benchmark_factors = factors.iter().take(6).cloned().collect::<Vec<_>>().join(" · ");
     let match_factors = factors.iter().skip(6).cloned().collect::<Vec<_>>().join(" · ");
-    let mut hover = format!(
+    let hover = format!(
         "Confidence: {:.1}/10 ({}) · Model v{}\nBenchmark quality: {:.1}/10 · Match data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.\nBenchmark: {} · {} · {}\nVersion: {} · Season: {}\nSamples: {} · Age: {}\nBenchmark factors: {}\nMatch factors: {}",
         assessment.score,
         assessment.label.name(),
