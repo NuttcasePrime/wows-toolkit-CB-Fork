@@ -58,7 +58,7 @@ use wowsunpack::game_params::types::GameParamProvider;
 use wowsunpack::game_params::types::KnownCrewSkill;
 use wowsunpack::game_params::types::Species;
 use wowsunpack::rating_scope::RatingScope;
-use wowsunpack::rating_scope::RatedBattle;
+use wows_core::rating_scope::RatedBattle;
 
 use crate::clan_battle_data::LocalPlayerShipHistory;
 use crate::confidence::{ConfidenceAssessment, ConfidenceInputs};
