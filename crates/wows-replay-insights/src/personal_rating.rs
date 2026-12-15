@@ -209,9 +209,6 @@ impl PersonalRatingData {
         self.data.is_some()
     }
 
-    /// How many ships the table carries expected values for. Zero for a
-    /// loaded-but-empty payload, which rates nothing: `is_loaded` alone does
-    /// not say whether there is anything to rate against.
     /// Unix timestamp carried by the expected-values snapshot, when published.
     pub fn expected_values_timestamp(&self) -> Option<u64> {
         self.metadata.as_ref().and_then(|metadata| metadata.generated_at)
@@ -220,6 +217,9 @@ impl PersonalRatingData {
 
     /// How many ships the table carries expected values for. Zero for a
     /// loaded-but-empty payload, which rates nothing: is_loaded alone does
+    /// not say whether there is anything to rate against.
+    /// How many ships the table carries expected values for. Zero for a
+    /// loaded-but-empty payload, which rates nothing: `is_loaded` alone does
     /// not say whether there is anything to rate against.
     pub fn ship_count(&self) -> usize {
         self.data.as_ref().map_or(0, |data| data.data.values().filter(|entry| entry.as_values().is_some()).count())
