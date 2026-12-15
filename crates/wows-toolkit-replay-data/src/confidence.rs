@@ -89,9 +89,17 @@ impl ConfidenceAssessment {
 
         // Harmonic mean prevents a strong benchmark masking an incomplete
         // replay, or vice versa.
-        let score = (if benchmark_score + match_quality_score > 0.0 {
+        let combined_score = (if benchmark_score + match_quality_score > 0.0 {
             2.0 * benchmark_score * match_quality_score / (benchmark_score + match_quality_score)
         } else { 0.0 }).clamp(0.0, 10.0);
+        // A large sample from the wrong region is still the wrong benchmark.
+        // Keep the mismatch visible in the factor breakdown and cap the overall
+        // confidence at Low rather than letting sample volume hide it.
+        let score = if input.region_matches == Some(false) {
+            combined_score.min(3.9)
+        } else {
+            combined_score
+        };
 
         let label = if score >= 7.0 { ConfidenceLabel::High }
             else if score >= 4.0 { ConfidenceLabel::Moderate }
@@ -185,6 +193,16 @@ mod tests {
         let result = ConfidenceAssessment::calculate(input).unwrap();
         assert!(result.factors.iter().any(|f| f.name == "Sample count" && !f.known));
         assert!(result.factors.iter().any(|f| f.name == "Region" && !f.known));
+    }
+
+    #[test]
+    fn a_large_sample_from_the_wrong_region_cannot_be_high_confidence() {
+        let mut input = baseline();
+        input.sample_count = Some(100_000);
+        input.region_matches = Some(false);
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::Low);
+        assert!(result.score <= 3.9);
     }
 
     #[test]
