@@ -185,7 +185,7 @@ impl PersonalRatingData {
     /// Load expected values from the given data
     pub fn load_from_bytes(&mut self, bytes: &[u8]) -> Result<(), serde_json::Error> {
         let data: ExpectedValuesData = serde_json::from_slice(bytes)?;
-        self.data = Some(data);
+        self.load(data);
         Ok(())
     }
 
@@ -203,6 +203,9 @@ impl PersonalRatingData {
             .or_else(|| self.data.as_ref().map(|data| data.time))
     }
 
+    /// How many ships the table carries expected values for. Zero for a
+    /// loaded-but-empty payload, which rates nothing: is_loaded alone does
+    /// not say whether there is anything to rate against.
     pub fn ship_count(&self) -> usize {
         self.data.as_ref().map_or(0, |data| data.data.values().filter(|entry| entry.as_values().is_some()).count())
     }
