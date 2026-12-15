@@ -420,10 +420,18 @@ fn local_clan_history_hover(history: LocalPlayerShipHistory) -> AnyView {
     let mc = history.average_match_contribution;
     let mc_trend = history.recent_mc_change_pct;
     let recent = history.recent_matches;
-    let damage_line = history_metric_line("Average damage", damage, damage_trend,
-        "Trend unavailable (requires 10 recorded matches)");
-    let mc_line = history_metric_line("Average MC", mc, mc_trend,
-        "No comparable MC history for the current calculation snapshot");
+    let damage_unavailable = if damage.is_some() {
+        "Trend unavailable (requires 10 recorded matches)"
+    } else {
+        "No damage data recorded"
+    };
+    let mc_unavailable = if mc.is_some() {
+        "Trend unavailable (requires 10 comparable MC matches)"
+    } else {
+        "No comparable MC history for the current calculation snapshot"
+    };
+    let damage_line = history_metric_line("Average damage", damage, damage_trend, damage_unavailable);
+    let mc_line = history_metric_line("Average MC", mc, mc_trend, mc_unavailable);
     let recent_line = format!("Recent matches: {recent} (last 5)");
     AnyView::new(view! {
         box(class = "wt-pt-history") {
