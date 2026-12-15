@@ -56,14 +56,14 @@ impl ConfidenceAssessment {
         // Unknown fields are neutral, not zero. Their known flag allows the
         // tooltip to explain what the source does not publish.
         let benchmark_factors = [
-            ("Sample count", sample_score.unwrap_or(5.0), 0.30, sample_score.is_some()),
-            ("Recency", age_score.unwrap_or(5.0), 0.15, age_score.is_some()),
-            ("Game version", version_score.unwrap_or(5.0), 0.15, version_score.is_some()),
-            ("Region", region_score.unwrap_or(5.0), 0.15, region_score.is_some()),
-            ("Mode match", 10.0, 0.15, true),
-            ("Benchmark metric coverage", coverage(input.benchmark_metric_coverage), 0.10, true),
+            ("Sample count", sample_score.unwrap_or(5.0), 0.60, sample_score.is_some()),
+            ("Recency", age_score.unwrap_or(5.0), 0.10, age_score.is_some()),
+            ("Game version", version_score.unwrap_or(5.0), 0.10, version_score.is_some()),
+            ("Region", region_score.unwrap_or(5.0), 0.10, region_score.is_some()),
+            ("Mode match", 10.0, 0.05, true),
+            ("Benchmark metric coverage", coverage(input.benchmark_metric_coverage), 0.05, true),
         ];
-        let benchmark_score = weighted_average(&benchmark_factors);
+        let benchmark_score = weighted_geometric_mean(&benchmark_factors);
         let replay_score = if input.replay_complete { 10.0 } else { 3.0 };
         let match_factors = [
             ("Replay completeness", replay_score, 0.60, true),
@@ -90,13 +90,20 @@ impl ConfidenceAssessment {
 
 /// A continuous, saturating sample-size curve; no arbitrary minimum cutoff.
 fn sample_count_score(count: u64) -> f64 {
-    10.0 * (1.0 - (-(count as f64) / 100.0).exp())
+    10.0 * count as f64 / (count as f64 + 50.0)
 }
 
 /// Recent benchmarks retain more weight; old ones decay gradually.
 fn recency_score(age_days: f64) -> f64 {
     if !age_days.is_finite() || age_days < 0.0 { return 5.0; }
     10.0 * (-(age_days / 180.0)).exp()
+}
+
+fn weighted_geometric_mean(factors: &[(&str, f64, f64, bool)]) -> f64 {
+    if factors.iter().any(|(_, score, _, _)| *score <= 0.0) {
+        return 0.0;
+    }
+    factors.iter().map(|(_, score, weight, _)| score.ln() * weight).sum::<f64>().exp()
 }
 
 fn weighted_average(factors: &[(&str, f64, f64, bool)]) -> f64 {
@@ -122,6 +129,14 @@ mod tests {
         let result = ConfidenceAssessment::calculate(baseline()).unwrap();
         assert_eq!(result.label, ConfidenceLabel::High);
         assert!(result.score > 7.0);
+    }
+
+    #[test]
+    fn five_samples_remain_low_even_with_other_benchmark_factors_looking_good() {
+        let mut input = baseline();
+        input.sample_count = Some(5);
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::Low);
     }
 
     #[test]
