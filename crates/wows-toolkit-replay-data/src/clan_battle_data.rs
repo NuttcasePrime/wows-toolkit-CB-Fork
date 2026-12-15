@@ -444,7 +444,7 @@ fn outcome_for_player(result: &BattleResult, team_id: i8) -> ContributionOutcome
 mod tests {
     use super::{
         ClanBattleContributionBatch, ContributionOutcome, ShipBattleContribution, generate_expected_values,
-        outcome_for_player, persist_batch,
+        outcome_for_player, persist_batch, local_player_ship_history,
     };
     use wows_replay_insights::personal_rating::ExpectedValuesData;
     use wows_replays::analyzer::battle_controller::BattleResult;
@@ -502,4 +502,63 @@ mod tests {
             assert_eq!(expected.win_rate, 100.0);
         });
     }
+    #[test]
+    fn local_player_history_summarizes_prior_matches_and_snapshot_matched_mc() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let directory = tempfile::tempdir().unwrap();
+            let pool = wows_toolkit_config::open_db_at(&directory.path().join("history.sqlite")).await.unwrap();
+            for index in 0..10_i64 {
+                let damage = if index < 5 { 100_i64 } else { 200_i64 };
+                let mc = if index < 5 { 1_000.0_f64 } else { 1_200.0_f64 };
+                let played_at = format!("2026-12-01T00:{index:02}:00Z");
+                sqlx::query(
+                    "INSERT INTO local_clan_battle_player_history
+                     (battle_key, account_id, ship_id, region, played_at, game_version,
+                      game_mode, damage, match_contribution, match_contribution_version, expected_values_timestamp)
+                     VALUES (?1, 42, 7, 'na', ?2, 'test', 'clan_battles', ?3, ?4, 'v1', 123)",
+                )
+                .bind(format!("battle-{index}"))
+                .bind(played_at)
+                .bind(damage)
+                .bind(mc)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+            // The current match must not appear in its own historical tooltip.
+            sqlx::query(
+                "INSERT INTO local_clan_battle_player_history
+                 (battle_key, account_id, ship_id, region, played_at, game_version,
+                  game_mode, damage, match_contribution, match_contribution_version, expected_values_timestamp)
+                 VALUES ('current', 42, 7, 'na', '2026-12-02T00:00:00Z', 'test',
+                         'clan_battles', 999, 9999, 'v1', 123)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            let history = local_player_ship_history(
+                &pool, 42, 7, Some("na"), "2026-12-02T00:00:00Z", Some("v1"), Some(123),
+            )
+            .await
+            .unwrap();
+            assert_eq!(history.total_matches, 10);
+            assert_eq!(history.recent_matches, 5);
+            assert_eq!(history.average_damage, Some(150.0));
+            assert_eq!(history.average_match_contribution, Some(1_100.0));
+            assert_eq!(history.recent_damage_change_pct, Some(100.0));
+            assert_eq!(history.recent_mc_change_pct, Some(20.0));
+
+            let different_snapshot = local_player_ship_history(
+                &pool, 42, 7, Some("na"), "2026-12-02T00:00:00Z", Some("v1"), Some(456),
+            )
+            .await
+            .unwrap();
+            assert_eq!(different_snapshot.average_damage, Some(150.0));
+            assert_eq!(different_snapshot.average_match_contribution, None);
+            assert_eq!(different_snapshot.recent_mc_change_pct, None);
+        });
+    }
+
 }
