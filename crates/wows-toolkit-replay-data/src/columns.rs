@@ -646,18 +646,25 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
         );
     };
 
-    let mut hover = format!(
-        "Confidence: {:.1}/10 ({})\nConfidence model: v{}\nBenchmark quality: {:.1}/10\nMatch data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.",
-        assessment.score, assessment.label.name(), crate::confidence::CONFIDENCE_MODEL_VERSION,
-        assessment.benchmark_score, assessment.match_quality_score
-    );
     let context_value = |value: Option<&str>| value.unwrap_or("Unknown");
     let sample_count = assessment.sample_count.map(|count| count.to_string()).unwrap_or_else(|| "Unknown".to_owned());
     let benchmark_age = assessment.benchmark_age_days
         .map(|days| format!("{days:.0} days"))
         .unwrap_or_else(|| "Unknown".to_owned());
-    hover.push_str(&format!(
-        "\nBenchmark source: {}\nBenchmark mode: {}\nBenchmark region: {}\nBenchmark game version: {}\nBenchmark season: {}\nBenchmark sample count: {}\nBenchmark age: {}",
+    let factor_text = |factor: &crate::confidence::ConfidenceFactor| {
+        let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
+        format!("{} {} ({}%)", factor.name, value, factor.weight * 100.0)
+    };
+    let factors: Vec<String> = assessment.factors.iter().map(factor_text).collect();
+    let benchmark_factors = factors.iter().take(6).cloned().collect::<Vec<_>>().join(" · ");
+    let match_factors = factors.iter().skip(6).cloned().collect::<Vec<_>>().join(" · ");
+    let mut hover = format!(
+        "Confidence: {:.1}/10 ({}) · Model v{}\nBenchmark quality: {:.1}/10 · Match data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.\nBenchmark: {} · {} · {}\nVersion: {} · Season: {}\nSamples: {} · Age: {}\nBenchmark factors: {}\nMatch factors: {}",
+        assessment.score,
+        assessment.label.name(),
+        crate::confidence::CONFIDENCE_MODEL_VERSION,
+        assessment.benchmark_score,
+        assessment.match_quality_score,
         context_value(assessment.benchmark_source.as_deref()),
         context_value(assessment.benchmark_mode.as_deref()),
         context_value(assessment.benchmark_region.as_deref()),
@@ -665,11 +672,9 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
         context_value(assessment.benchmark_season.as_deref()),
         sample_count,
         benchmark_age,
-    ));
-    for factor in &assessment.factors {
-        let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
-        hover.push_str(&format!("\n{}: {} ({}% weight)", factor.name, value, factor.weight * 100.0));
-    }
+        benchmark_factors,
+        match_factors,
+    );
     CellValue::colored(format!("{:.1}", assessment.score), ColorRole::Confidence(assessment.label))
         .with_hover(hover)
 }
