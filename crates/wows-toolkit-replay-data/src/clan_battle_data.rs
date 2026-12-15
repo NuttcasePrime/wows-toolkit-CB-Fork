@@ -384,6 +384,14 @@ pub async fn generate_expected_values(
         .fetch_one(pool)
         .await?
         .try_get("battles")?;
+    let game_versions: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT game_version FROM clan_battle_sample_battle WHERE region = ?1 ORDER BY game_version",
+    ).bind(region).fetch_all(pool).await?;
+    let seasons: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT season FROM clan_battle_sample_battle
+         WHERE region = ?1 AND season IS NOT NULL ORDER BY season",
+    ).bind(region).fetch_all(pool).await?;
+
     let generated_at = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let table = ExpectedValuesData { time: generated_at, data };
     let metadata = serde_json::json!({
@@ -396,6 +404,8 @@ pub async fn generate_expected_values(
         "sample_battles": sample_battles,
         "ship_battles": ship_battles,
         "ship_samples": ship_samples,
+        "game_versions": game_versions,
+        "seasons": seasons,
         "confidence_note": "Local replay sample; confidence is independent of rating values."
     });
 
