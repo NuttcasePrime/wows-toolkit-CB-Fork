@@ -1,0 +1,159 @@
+//! Confidence in a per-battle PR/MC result, independent of the rating itself.
+//!
+//! Benchmark and replay-quality subscores remain separately inspectable.
+//! Unknown benchmark metadata is neutral (and explicitly marked unknown), not
+//! treated as zero. A mode mismatch means the benchmark is inapplicable.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfidenceLabel { Low, Moderate, High }
+
+impl ConfidenceLabel {
+    pub const fn name(self) -> &'static str {
+        match self { Self::Low => "Low", Self::Moderate => "Moderate", Self::High => "High" }
+    }
+}
+
+/// Objective evidence available for the benchmark and the replay being rated.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConfidenceInputs {
+    pub sample_count: Option<u64>,
+    pub benchmark_age_days: Option<f64>,
+    pub game_version_matches: Option<bool>,
+    pub region_matches: Option<bool>,
+    pub mode_matches: bool,
+    pub benchmark_metric_coverage: f64,
+    pub replay_complete: bool,
+    pub match_metric_coverage: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ConfidenceFactor {
+    pub name: &'static str,
+    pub score: f64,
+    pub weight: f64,
+    pub known: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConfidenceAssessment {
+    /// A reproducible index from 0 to 10, not a probability.
+    pub score: f64,
+    pub label: ConfidenceLabel,
+    pub benchmark_score: f64,
+    pub match_quality_score: f64,
+    pub factors: Vec<ConfidenceFactor>,
+}
+
+impl ConfidenceAssessment {
+    pub fn calculate(input: ConfidenceInputs) -> Option<Self> {
+        if !input.mode_matches { return None; }
+        let coverage = |value: f64| value.clamp(0.0, 1.0) * 10.0;
+        let sample_score = input.sample_count.map(sample_count_score);
+        let age_score = input.benchmark_age_days.map(recency_score);
+        let version_score = input.game_version_matches.map(|v| if v { 10.0 } else { 2.0 });
+        let region_score = input.region_matches.map(|v| if v { 10.0 } else { 2.0 });
+
+        // Unknown fields are neutral, not zero. Their known flag allows the
+        // tooltip to explain what the source does not publish.
+        let benchmark_factors = [
+            ("Sample count", sample_score.unwrap_or(5.0), 0.30, sample_score.is_some()),
+            ("Recency", age_score.unwrap_or(5.0), 0.15, age_score.is_some()),
+            ("Game version", version_score.unwrap_or(5.0), 0.15, version_score.is_some()),
+            ("Region", region_score.unwrap_or(5.0), 0.15, region_score.is_some()),
+            ("Mode match", 10.0, 0.15, true),
+            ("Benchmark metric coverage", coverage(input.benchmark_metric_coverage), 0.10, true),
+        ];
+        let benchmark_score = weighted_average(&benchmark_factors);
+        let replay_score = if input.replay_complete { 10.0 } else { 3.0 };
+        let match_factors = [
+            ("Replay completeness", replay_score, 0.60, true),
+            ("Match metric coverage", coverage(input.match_metric_coverage), 0.40, true),
+        ];
+        let match_quality_score = weighted_average(&match_factors);
+
+        // Harmonic mean prevents a strong benchmark masking an incomplete
+        // replay, or vice versa.
+        let score = if benchmark_score + match_quality_score > 0.0 {
+            2.0 * benchmark_score * match_quality_score / (benchmark_score + match_quality_score)
+        } else { 0.0 }.clamp(0.0, 10.0);
+
+        let label = if score >= 7.0 { ConfidenceLabel::High }
+            else if score >= 4.0 { ConfidenceLabel::Moderate }
+            else { ConfidenceLabel::Low };
+
+        let factors = benchmark_factors.into_iter().chain(match_factors)
+            .map(|(name, score, weight, known)| ConfidenceFactor { name, score, weight, known })
+            .collect();
+        Some(Self { score, label, benchmark_score, match_quality_score, factors })
+    }
+}
+
+/// A continuous, saturating sample-size curve; no arbitrary minimum cutoff.
+fn sample_count_score(count: u64) -> f64 {
+    10.0 * (1.0 - (-(count as f64) / 100.0).exp())
+}
+
+/// Recent benchmarks retain more weight; old ones decay gradually.
+fn recency_score(age_days: f64) -> f64 {
+    if !age_days.is_finite() || age_days < 0.0 { return 5.0; }
+    10.0 * (-(age_days / 180.0)).exp()
+}
+
+fn weighted_average(factors: &[(&str, f64, f64, bool)]) -> f64 {
+    let weight: f64 = factors.iter().map(|(_, _, weight, _)| weight).sum();
+    factors.iter().map(|(_, score, weight, _)| score * weight).sum::<f64>() / weight
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ConfidenceAssessment, ConfidenceInputs, ConfidenceLabel, sample_count_score};
+
+    fn baseline() -> ConfidenceInputs {
+        ConfidenceInputs {
+            sample_count: Some(100), benchmark_age_days: Some(14.0),
+            game_version_matches: Some(true), region_matches: Some(true),
+            mode_matches: true, benchmark_metric_coverage: 1.0,
+            replay_complete: true, match_metric_coverage: 1.0,
+        }
+    }
+
+    #[test]
+    fn recent_well_sampled_complete_evidence_is_high_confidence() {
+        let result = ConfidenceAssessment::calculate(baseline()).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::High);
+        assert!(result.score > 7.0);
+    }
+
+    #[test]
+    fn sample_size_degrades_continuously() {
+        assert!(sample_count_score(5) < sample_count_score(6));
+        assert!(sample_count_score(20) > sample_count_score(5));
+        assert!(sample_count_score(500) < 10.0);
+    }
+
+    #[test]
+    fn unknown_metadata_is_neutral_and_marked_unknown() {
+        let mut input = baseline();
+        input.sample_count = None;
+        input.region_matches = None;
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert!(result.factors.iter().any(|f| f.name == "Sample count" && !f.known));
+        assert!(result.factors.iter().any(|f| f.name == "Region" && !f.known));
+    }
+
+    #[test]
+    fn wrong_mode_is_inapplicable() {
+        let mut input = baseline();
+        input.mode_matches = false;
+        assert!(ConfidenceAssessment::calculate(input).is_none());
+    }
+
+    #[test]
+    fn incomplete_replay_reduces_confidence() {
+        let complete = ConfidenceAssessment::calculate(baseline()).unwrap();
+        let mut input = baseline();
+        input.replay_complete = false;
+        let incomplete = ConfidenceAssessment::calculate(input).unwrap();
+        assert!(incomplete.score < complete.score);
+    }
+}
