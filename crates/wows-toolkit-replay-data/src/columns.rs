@@ -647,8 +647,9 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
     };
 
     let mut hover = format!(
-        "Confidence: {:.1}/10 ({})\nBenchmark quality: {:.1}/10\nMatch data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.",
-        assessment.score, assessment.label.name(), assessment.benchmark_score, assessment.match_quality_score
+        "Confidence: {:.1}/10 ({})\nConfidence model: v{}\nBenchmark quality: {:.1}/10\nMatch data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.",
+        assessment.score, assessment.label.name(), crate::confidence::CONFIDENCE_MODEL_VERSION,
+        assessment.benchmark_score, assessment.match_quality_score
     );
     let context_value = |value: Option<&str>| value.unwrap_or("Unknown");
     hover.push_str(&format!(
