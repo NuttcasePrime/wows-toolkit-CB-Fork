@@ -185,7 +185,7 @@ pub const CSS: &str = css!(
         border-top: 1px solid var(--lui-color-border);
     }
     .wt-pt-history-heading { font-weight: 700; }
-    .wt-pt-history-line { display: flex; flex-direction: row; gap: 5px; white-space: nowrap; }
+    .wt-pt-history-line { display: flex; flex-direction: row; flex-wrap: wrap; gap: 5px; white-space: normal; }
     .wt-pt-history-label { color: var(--wt-color-text-dim); }
     .wt-pt-history-up { color: var(--wt-color-win); }
     .wt-pt-history-down { color: var(--wt-color-loss); }
