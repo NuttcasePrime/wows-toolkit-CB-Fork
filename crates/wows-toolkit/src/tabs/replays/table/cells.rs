@@ -25,6 +25,7 @@ use wows_toolkit_replay_data::columns::PlayerColorKind;
 use wows_toolkit_replay_data::columns::ReplayColumn;
 use wows_toolkit_replay_data::columns::cell_value;
 use wows_toolkit_replay_data::columns::player_color_kind;
+use wows_toolkit_replay_data::clan_battle_data::LocalPlayerShipHistory;
 use wows_toolkit_replay_data::damage_mix::DamageMix;
 use wows_toolkit_replay_data::kills::KillLine;
 use wows_toolkit_replay_data::kills::death_line;
@@ -86,6 +87,7 @@ pub(super) fn cell(col: ReplayColumn, row: &TableRow, cx: TableCx) -> AnyView {
         ReplayColumn::Skills => skills_cell(row, cx),
         ReplayColumn::ActualDamage | ReplayColumn::ReceivedDamage => damage_cell(col, row, cx),
         ReplayColumn::PersonalRating | ReplayColumn::MatchContribution => rating_cell(col, row, cx),
+        ReplayColumn::Confidence => confidence_cell(row, cx),
         ReplayColumn::Kills => kills_cell(row, cx),
         _ => number_cell(col, row, cx),
     }
@@ -371,6 +373,89 @@ fn damage_cell(col: ReplayColumn, row: &TableRow, cx: TableCx) -> AnyView {
         Tooltip {
             TooltipTrigger(class = "wt-pt-trigger") {{content}}
             TooltipContent {{explained()}}
+        }
+    })
+}
+
+/// Confidence hover: benchmark/match quality first, then compact local CB history.
+fn confidence_cell(row: &TableRow, cx: TableCx) -> AnyView {
+    let col = ReplayColumn::Confidence;
+    let cell = cell_value(&row.row, col, row.debug);
+    let content = figure_cell(col, row, cx, &cell, None);
+    let lines: Vec<AnyView> = cell.hover.as_deref().unwrap_or_default().lines()
+        .map(|line| {
+            let line = line.to_owned();
+            AnyView::new(view! { text {{line}} })
+        }).collect();
+    let history = row.row.local_clan_history.clone();
+
+    AnyView::new(view! {
+        Tooltip {
+            TooltipTrigger(class = "wt-pt-trigger") {{content}}
+            TooltipContent {
+                box(class = "wt-pt-hover") {
+                    {lines}
+                    {history.map(local_clan_history_hover)}
+                }
+            }
+        }
+    })
+}
+
+fn local_clan_history_hover(history: LocalPlayerShipHistory) -> AnyView {
+    let heading = "Local Clan Battles history (this installation)";
+    if history.total_matches == 0 {
+        return AnyView::new(view! {
+            box(class = "wt-pt-history") {
+                text(class = "wt-pt-history-heading") {{heading}}
+                text(class = "wt-pt-history-muted") {"No earlier matches for this player and ship are recorded locally."}
+            }
+        });
+    }
+
+    let count = format!("Recorded matches: {}", history.total_matches);
+    let damage = history.average_damage;
+    let damage_trend = history.recent_damage_change_pct;
+    let mc = history.average_match_contribution;
+    let mc_trend = history.recent_mc_change_pct;
+    let recent = history.recent_matches;
+    let damage_line = history_metric_line("Average damage", damage, damage_trend,
+        "Trend unavailable (requires 10 recorded matches)");
+    let mc_line = history_metric_line("Average MC", mc, mc_trend,
+        "No comparable MC history for the current calculation snapshot");
+    let recent_line = format!("Recent matches: {recent} (last 5)");
+    AnyView::new(view! {
+        box(class = "wt-pt-history") {
+            text(class = "wt-pt-history-heading") {{heading}}
+            text {{count}}
+            {damage_line}
+            {mc_line}
+            text(class = "wt-pt-history-muted") {{recent_line}}
+        }
+    })
+}
+
+/// Three initial trend states. The percentage is the latest five-match average
+/// versus the preceding five; small movements inside +/-2% are treated as even.
+fn history_metric_line(
+    label: &str,
+    average: Option<f64>,
+    change_pct: Option<f64>,
+    unavailable: &str,
+) -> AnyView {
+    let label = format!("{label}:");
+    let average = average.map(|value| format!("{value:.0}")).unwrap_or_else(|| "N/A".to_owned());
+    let (class, trend) = match change_pct {
+        Some(change) if change > 2.0 => ("wt-pt-history-up", format!("(▲ {change:+.1}% in recent 5 matches)")),
+        Some(change) if change < -2.0 => ("wt-pt-history-down", format!("(▼ {change:+.1}% in recent 5 matches)")),
+        Some(change) => ("wt-pt-history-even", format!("(↔ {change:+.1}% in recent 5 matches)")),
+        None => ("wt-pt-history-muted", format!("({unavailable})")),
+    };
+    AnyView::new(view! {
+        row(class = "wt-pt-history-line") {
+            text(class = "wt-pt-history-label") {{label}}
+            text {{average}}
+            text(class = class) {{trend}}
         }
     })
 }
