@@ -10,6 +10,7 @@ use wows_toolkit_viewmodel::breakdown;
 use wows_toolkit_viewmodel::replay_sort::SortColumn;
 use wt_translations::t;
 
+use crate::confidence::{ConfidenceAssessment, ConfidenceInputs, ConfidenceLabel};
 use crate::model::PlayerRow;
 
 /// All displayable columns in the replay player list, in declaration order.
@@ -23,6 +24,7 @@ pub enum ReplayColumn {
     Skills,
     PersonalRating,
     MatchContribution,
+    Confidence,
     BaseXp,
     RawXp,
     Kills,
@@ -38,12 +40,13 @@ pub enum ReplayColumn {
 }
 
 impl ReplayColumn {
-    pub const ALL: [ReplayColumn; 17] = [
+    pub const ALL: [ReplayColumn; 18] = [
         ReplayColumn::Name,
         ReplayColumn::ShipName,
         ReplayColumn::Skills,
         ReplayColumn::PersonalRating,
         ReplayColumn::MatchContribution,
+        ReplayColumn::Confidence,
         ReplayColumn::BaseXp,
         ReplayColumn::RawXp,
         ReplayColumn::Kills,
@@ -95,6 +98,7 @@ impl ReplayColumn {
             ReplayColumn::Skills => "skills",
             ReplayColumn::PersonalRating => "personal_rating",
             ReplayColumn::MatchContribution => "match_contribution",
+            ReplayColumn::Confidence => "confidence",
             ReplayColumn::BaseXp => "base_xp",
             ReplayColumn::RawXp => "raw_xp",
             ReplayColumn::Kills => "kills",
@@ -122,6 +126,7 @@ impl ReplayColumn {
             ReplayColumn::Skills => "ui-replay-column-skills",
             ReplayColumn::PersonalRating => "ui-replay-column-personal_rating",
             ReplayColumn::MatchContribution => "ui-replay-column-match_contribution",
+            ReplayColumn::Confidence => "ui-replay-column-confidence",
             ReplayColumn::BaseXp => "stat-base_xp",
             ReplayColumn::RawXp => "stat-raw_xp",
             ReplayColumn::Kills => "ui-replay-column-kills",
@@ -155,7 +160,7 @@ impl ReplayColumn {
     /// with plain headers: Skills and Time Lived.
     pub const fn sort_column(self) -> Option<SortColumn> {
         match self {
-            ReplayColumn::Skills | ReplayColumn::TimeLived => None,
+            ReplayColumn::Skills | ReplayColumn::TimeLived | ReplayColumn::Confidence => None,
             ReplayColumn::Name => Some(SortColumn::Name),
             ReplayColumn::ShipName => Some(SortColumn::ShipName),
             ReplayColumn::PersonalRating => Some(SortColumn::PersonalRating),
@@ -388,6 +393,7 @@ pub enum ColorRole {
     /// A rating band's canonical hue, for the chip background behind
     /// [`ColorRole::PrTier`] text.
     PrTierTint(PersonalRatingCategory),
+    Confidence(ConfidenceLabel),
     /// Captain-points tier tint.
     CaptainPoints(CaptainPointsTier),
     /// Battle-outcome coloring (win/loss/draw), for the per-replay header.
