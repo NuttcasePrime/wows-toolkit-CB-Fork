@@ -543,15 +543,18 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
         // The band name only: the breakdown is built by the app's own
         // hover when it opens, and is withheld for a row hiding its stats.
         ReplayColumn::PersonalRating => match row.personal_rating.as_ref() {
-            Some(pr) => CellValue::colored(format!("{:.0}", pr.pr), ColorRole::PrTier(pr.category))
+            Some(pr) if pr.pr.is_finite() => CellValue::colored(format!("{:.0}", pr.pr), ColorRole::PrTier(pr.category))
                 .with_hover(pr.category.name()),
+            Some(_) => CellValue::plain("N/A").with_hover("Personal Rating is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
         ReplayColumn::MatchContribution => match row.match_contribution.as_ref() {
-            Some(mc) => CellValue::colored(format!("{:.0}", mc.mc), ColorRole::PrTier(mc.category))
+            Some(mc) if mc.mc.is_finite() => CellValue::colored(format!("{:.0}", mc.mc), ColorRole::PrTier(mc.category))
                 .with_hover(mc.category.name()),
+            Some(_) => CellValue::plain("N/A").with_hover("Match Contribution is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
+        ReplayColumn::Confidence => confidence_cell(row),
         ReplayColumn::BaseXp => match row.base_xp_text.as_ref() {
             Some(text) => CellValue::plain(text.clone()),
             None => CellValue::plain(DASH),
@@ -627,6 +630,46 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
             None => CellValue::plain(DASH),
         },
     }
+}
+
+/// Confidence is a separate assessment of benchmark and match-data quality;
+/// it never modifies either rating formula.
+fn confidence_cell(row: &PlayerRow) -> CellValue {
+    if !row.rating_scope.is_rated() {
+        return CellValue::plain(DASH).with_hover("Confidence does not apply to this battle type.");
+    }
+    let has_usable_rating = row.personal_rating.as_ref().is_some_and(|rating| rating.pr.is_finite())
+        || row.match_contribution.as_ref().is_some_and(|rating| rating.mc.is_finite());
+    if !has_usable_rating {
+        return CellValue::plain("N/A").with_hover(
+            "Confidence is unavailable because no usable mode-specific expected-value rating was calculated.",
+        );
+    }
+
+    let complete = row.match_contribution.is_some();
+    let available = [row.actual_damage.is_some(), row.kills.is_some()].into_iter().filter(|value| *value).count();
+    let match_coverage = available as f64 / 2.0;
+    let assessment = ConfidenceAssessment::calculate(ConfidenceInputs {
+        sample_count: None,
+        benchmark_age_days: None,
+        game_version_matches: None,
+        region_matches: None,
+        mode_matches: true,
+        benchmark_metric_coverage: 1.0,
+        replay_complete: complete,
+        match_metric_coverage: match_coverage,
+    }).expect("a rated row has a matching battle mode");
+
+    let mut hover = format!(
+        "Confidence: {:.1}/10 ({})\nBenchmark quality: {:.1}/10\nMatch data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.",
+        assessment.score, assessment.label.name(), assessment.benchmark_score, assessment.match_quality_score
+    );
+    for factor in &assessment.factors {
+        let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
+        hover.push_str(&format!("\n{}: {}", factor.name, value));
+    }
+    CellValue::colored(format!("{:.1}", assessment.score), ColorRole::Confidence(assessment.label))
+        .with_hover(hover)
 }
 
 /// One row's cells in `columns`, tab separated, which is what a spreadsheet
