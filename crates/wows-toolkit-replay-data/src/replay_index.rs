@@ -405,6 +405,15 @@ async fn store_battle(
         battle.normalized.populate_match_contribution_with_tables(table);
     }
 
+    // Keep the account-linked historical context in a separate local-only
+    // table. This runs after MC calculation so any available MC is captured.
+    match crate::clan_battle_data::persist_local_player_history(pool, battle.arena_id, &battle.normalized).await {
+        Ok(_) => {}
+        Err(err) => {
+            tracing::warn!(arena_id = ?battle.arena_id, "local Clan Battle player history was not stored: {err}");
+        }
+    }
+
     let context = IndexContext {
         arena_id: battle.arena_id,
         game_mode_id: battle.game_mode_id,
