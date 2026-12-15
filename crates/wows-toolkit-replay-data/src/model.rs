@@ -60,6 +60,7 @@ use wowsunpack::game_params::types::Species;
 use wowsunpack::rating_scope::RatingScope;
 
 use crate::clan_battle_data::LocalPlayerShipHistory;
+use crate::confidence::{ConfidenceAssessment, ConfidenceInputs};
 use crate::columns::ReplayColumn;
 use crate::damage_mix::DamageLine;
 use crate::fire_chance::FireChance;
@@ -88,6 +89,8 @@ pub struct PlayerRow {
 
     pub display_name: String,
     pub clan_tag: Option<String>,
+    /// The account realm as the replay reported it, used to check benchmark region.
+    pub realm: Option<String>,
     /// Packed `0xRRGGBB` clan-league color as the game sent it. `None` when
     /// the replay carries none.
     pub clan_color_rgb: Option<u32>,
@@ -219,6 +222,8 @@ pub struct PlayerRow {
     /// not Random or Ranked, or when the recording ended before the battle
     /// did. Unlike PR it cannot be filled in later from the row alone.
     pub match_contribution: Option<MatchContributionResult>,
+    /// Confidence in the benchmark and match data; independent of PR and MC values.
+    pub confidence: Option<ConfidenceAssessment>,
 
     /// The Actions column's ship-config "Open in browser"/"Copy link" menu
     /// items' target URL, ported from `util::build_ship_config_url`. `None`
@@ -621,6 +626,69 @@ impl ReplayReportModel {
 
             row.personal_rating = rate_single_battle(pr_data, ship_id, actual_damage, row.kills.unwrap_or(0), is_win);
         }
+        self.populate_confidence(tables);
+    }
+
+    /// Calculates one shared confidence assessment for each row from benchmark
+    /// evidence and replay completeness. It never changes PR or MC.
+    pub fn populate_confidence(&mut self, tables: &PersonalRatingTables) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+            .ok().map(|duration| duration.as_secs());
+        let replay_complete = self.battle_result.is_some();
+
+        for row in &mut self.rows {
+            row.confidence = None;
+            if !row.rating_scope.is_rated() { continue; }
+            let Some(ship_id) = row.ship_id else { continue };
+            let Some(table) = tables.for_scope(row.rating_scope) else { continue };
+            let Some(expected) = table.get_ship_expected(ship_id) else { continue };
+
+            let expected_metrics = [
+                expected.average_damage_dealt,
+                expected.average_frags,
+                expected.win_rate,
+            ];
+            let covered = expected_metrics.iter().filter(|value| value.is_finite() && **value > 0.0).count();
+            let benchmark_coverage = covered as f64 / expected_metrics.len() as f64;
+            if covered == 0 { continue; }
+
+            let region_matches = table.benchmark_region().and_then(|benchmark_region| {
+                row.realm.as_deref().map(|realm| {
+                    let region = if realm.eq_ignore_ascii_case("com") { "na" } else { realm };
+                    benchmark_region.eq_ignore_ascii_case(region)
+                })
+            });
+            let expected_mode = match row.rating_scope {
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random) => "random",
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked) => "ranked",
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan) => "clan_battles",
+                RatingScope::Unrated => continue,
+            };
+            let mode_matches = table.benchmark_mode()
+                .map(|mode| mode.eq_ignore_ascii_case(expected_mode))
+                .unwrap_or(true);
+            let benchmark_age_days = table.expected_values_timestamp().and_then(|timestamp| {
+                now.and_then(|now| now.checked_sub(timestamp))
+                    .map(|age| age as f64 / 86_400.0)
+            });
+            let available_match_inputs = [
+                row.actual_damage.is_some(),
+                row.kills.is_some(),
+                replay_complete,
+                row.match_contribution.is_some(),
+            ].into_iter().filter(|present| *present).count();
+
+            row.confidence = ConfidenceAssessment::calculate(ConfidenceInputs {
+                sample_count: table.sample_count(ship_id),
+                benchmark_age_days,
+                game_version_matches: None,
+                region_matches,
+                mode_matches,
+                benchmark_metric_coverage: benchmark_coverage,
+                replay_complete,
+                match_metric_coverage: available_match_inputs as f64 / 4.0,
+            });
+        }
     }
 
     /// Puts the recording player's effective fire chance on their own row.
@@ -934,6 +1002,7 @@ impl PlayerRow {
             manual_stat_hide_toggle: false,
             display_name: np.display_name.clone(),
             clan_tag,
+            realm: np.realm.clone(),
             clan_color_rgb: np.clan_color_rgb,
             division_label: np.division_label.clone(),
             is_self_division_mate,
@@ -999,6 +1068,7 @@ impl PlayerRow {
             personal_rating: np.personal_rating.clone(),
             rating_scope,
             match_contribution: np.match_contribution.clone(),
+            confidence: None,
             // Needs the raw `Player`, which `NormalizedPlayer` does not
             // carry; see the field docs and `populate_action_links`.
             ship_config_url: None,
