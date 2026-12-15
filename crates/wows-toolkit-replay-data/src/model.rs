@@ -58,6 +58,7 @@ use wowsunpack::game_params::types::GameParamProvider;
 use wowsunpack::game_params::types::KnownCrewSkill;
 use wowsunpack::game_params::types::Species;
 use wowsunpack::rating_scope::RatingScope;
+use wowsunpack::rating_scope::RatedBattle;
 
 use crate::clan_battle_data::LocalPlayerShipHistory;
 use crate::confidence::{ConfidenceAssessment, ConfidenceInputs};
@@ -725,6 +726,9 @@ impl ReplayReportModel {
     /// by account.
     /// Account/ship keys for every human player in this replay, including both teams.
     pub fn local_clan_history_keys(&self) -> Vec<(u64, u64)> {
+        if !self.rows.iter().any(|row| row.rating_scope == RatingScope::Rated(RatedBattle::Clan)) {
+            return Vec::new();
+        }
         self.rows.iter().filter(|row| !row.is_bot && row.db_id.raw() != 0)
             .filter_map(|row| Some((row.db_id.raw(), row.ship_id?.raw())))
             .collect()
