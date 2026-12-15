@@ -39,6 +39,7 @@ use landaire_ui::TooltipProps;
 use landaire_ui::TooltipTriggerProps;
 use wows_core::pseudonym::NameDisplay;
 use wows_replays::analyzer::battle_controller::BattleResult;
+use wows_replay_insights::match_contribution::MatchContributionVersion;
 use wows_toolkit_config::ReplayExportFormat;
 use wows_toolkit_config::index::query;
 use wows_toolkit_replay_data::clan_battle_data::local_player_ship_history;
@@ -1452,15 +1453,17 @@ fn load_local_clan_history(
     rating: Option<Arc<PersonalRatingTables>>,
 ) {
     let Some(pool) = services.settings.pool() else { return };
-    let (keys, before_timestamp, scope, mc_version) = model.with_untracked(|model| {
+    let (keys, before_timestamp, scope) = model.with_untracked(|model| {
         (
             model.local_clan_history_keys(),
             model.timestamp.to_string(),
             model.rows.first().map(|row| row.rating_scope),
-            model.rows.iter().find_map(|row| row.match_contribution.as_ref().map(|mc| format!("{:?}", mc.version))),
         )
     });
     if keys.is_empty() { return; }
+    // Use the current formula revision even when this replay ended before
+    // MC could be calculated; historical MC remains useful in that case.
+    let mc_version = format!("{:?}", MatchContributionVersion::CURRENT);
     let expected_values_timestamp = rating.as_deref()
         .and_then(|tables| scope.and_then(|scope| tables.for_scope(scope)))
         .and_then(|table| table.expected_values_timestamp());
@@ -1471,7 +1474,7 @@ fn load_local_clan_history(
             for (account_id, ship_id) in keys {
                 let record = local_player_ship_history(
                     &pool, account_id, ship_id, Some("na"), &before_timestamp,
-                    mc_version.as_deref(), expected_values_timestamp,
+                    Some(&mc_version), expected_values_timestamp,
                 ).await?;
                 history.insert((account_id, ship_id), record);
             }
