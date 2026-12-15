@@ -28,6 +28,8 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use jiff::Timestamp;
 use landaire_ui::FadeInProps;
@@ -736,6 +738,8 @@ pub fn ReplayPanel(
     let path = StoredValue::new(path);
     let columns_now = StoredValue::new(initial_columns);
     let rating_now = StoredValue::new(initial_rating);
+    let local_history_generation = Arc::new(AtomicU64::new(0));
+    let history_rating = personal_rating.clone();
     let events = StoredValue::new_local(events);
 
     // A read cut short with this view, and any asked for behind it, fall to the next view.
@@ -778,11 +782,22 @@ pub fn ReplayPanel(
             }
         });
     }
+    let history_generation = Arc::clone(&local_history_generation);
     follow(move |_| {
         let Some(loaded) = state.with(LoadState::loaded) else { return };
         load_twitch_candidates(services, owner.get_value(), loaded.model.clone());
         load_twitch_history(services, owner.get_value(), loaded.model.clone());
-        load_local_clan_history(services, owner.get_value(), loaded.model.clone(), rating_now.get_value());
+        // Track the rating signal as well as the loaded replay. A table can
+        // arrive after the panel opens, in which case historical MC should
+        // be refreshed against that table's exact expected-values snapshot.
+        let rating = history_rating.and_then(|signal| signal.get()).or_else(|| rating_now.get_value());
+        load_local_clan_history(
+            services,
+            owner.get_value(),
+            loaded.model.clone(),
+            rating,
+            Arc::clone(&history_generation),
+        );
     });
 
     let read = move |cause: Option<ReparseCause>| {
@@ -1451,7 +1466,9 @@ fn load_local_clan_history(
     owner: Option<Owner>,
     model: ArcRwSignal<Rc<ReplayReportModel>>,
     rating: Option<Arc<PersonalRatingTables>>,
+    generation: Arc<AtomicU64>,
 ) {
+    let request = generation.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(pool) = services.settings.pool() else { return };
     let (keys, before_timestamp, scope) = model.with_untracked(|model| {
         (
@@ -1491,6 +1508,9 @@ fn load_local_clan_history(
                 return;
             }
         };
+        if generation.load(Ordering::SeqCst) != request {
+            return;
+        }
         model.update(|model| *model = edited_model(model, |model| model.populate_local_clan_history(&history)));
     });
 }
