@@ -103,12 +103,12 @@ fn weighted_geometric_mean(factors: &[(&str, f64, f64, bool)]) -> f64 {
     if factors.iter().any(|(_, score, _, _)| *score <= 0.0) {
         return 0.0;
     }
-    factors.iter().map(|(_, score, weight, _)| score.ln() * weight).sum::<f64>().exp()
+    factors.iter().map(|(_, score, weight, _)| score.ln() * *weight).sum::<f64>().exp()
 }
 
 fn weighted_average(factors: &[(&str, f64, f64, bool)]) -> f64 {
-    let weight: f64 = factors.iter().map(|(_, _, weight, _)| weight).sum();
-    factors.iter().map(|(_, score, weight, _)| score * weight).sum::<f64>() / weight
+    let weight: f64 = factors.iter().map(|(_, _, weight, _)| *weight).sum();
+    factors.iter().map(|(_, score, weight, _)| *score * *weight).sum::<f64>() / weight
 }
 
 #[cfg(test)]
