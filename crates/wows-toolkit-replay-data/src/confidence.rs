@@ -65,7 +65,8 @@ impl ConfidenceAssessment {
         if !input.mode_matches { return None; }
         let coverage = |value: f64| value.clamp(0.0, 1.0) * 10.0;
         let sample_score = input.sample_count.map(sample_count_score);
-        let age_score = input.benchmark_age_days.map(recency_score);
+        let benchmark_age_days = input.benchmark_age_days.filter(|age| age.is_finite() && *age >= 0.0);
+        let age_score = benchmark_age_days.map(recency_score);
         let version_score = input.game_version_matches.map(|v| if v { 10.0 } else { 2.0 });
         let region_score = input.region_matches.map(|v| if v { 10.0 } else { 2.0 });
 
@@ -113,7 +114,7 @@ impl ConfidenceAssessment {
         Some(Self {
             score, label, benchmark_score, match_quality_score,
             sample_count: input.sample_count,
-            benchmark_age_days: input.benchmark_age_days,
+            benchmark_age_days,
             factors,
             benchmark_source: input.benchmark_source,
             benchmark_mode: input.benchmark_mode,
@@ -191,10 +192,13 @@ mod tests {
     fn unknown_metadata_is_neutral_and_marked_unknown() {
         let mut input = baseline();
         input.sample_count = None;
+        input.benchmark_age_days = Some(f64::NAN);
         input.region_matches = None;
         let result = ConfidenceAssessment::calculate(input).unwrap();
         assert!(result.factors.iter().any(|f| f.name == "Sample count" && !f.known));
         assert!(result.factors.iter().any(|f| f.name == "Region" && !f.known));
+        assert!(result.factors.iter().any(|f| f.name == "Recency" && !f.known));
+        assert_eq!(result.benchmark_age_days, None);
     }
 
     #[test]
