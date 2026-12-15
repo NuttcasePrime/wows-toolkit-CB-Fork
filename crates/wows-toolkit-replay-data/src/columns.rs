@@ -650,9 +650,18 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
         "Confidence: {:.1}/10 ({})\nBenchmark quality: {:.1}/10\nMatch data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.",
         assessment.score, assessment.label.name(), assessment.benchmark_score, assessment.match_quality_score
     );
+    let context_value = |value: Option<&str>| value.unwrap_or("Unknown");
+    hover.push_str(&format!(
+        "\nBenchmark source: {}\nBenchmark mode: {}\nBenchmark region: {}\nBenchmark game version: {}\nBenchmark season: {}",
+        context_value(assessment.benchmark_source.as_deref()),
+        context_value(assessment.benchmark_mode.as_deref()),
+        context_value(assessment.benchmark_region.as_deref()),
+        context_value(assessment.benchmark_game_version.as_deref()),
+        context_value(assessment.benchmark_season.as_deref()),
+    ));
     for factor in &assessment.factors {
         let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
-        hover.push_str(&format!("\n{}: {}", factor.name, value));
+        hover.push_str(&format!("\n{}: {} ({}% weight)", factor.name, value, factor.weight * 100.0));
     }
     CellValue::colored(format!("{:.1}", assessment.score), ColorRole::Confidence(assessment.label))
         .with_hover(hover)
