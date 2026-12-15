@@ -199,11 +199,16 @@ pub fn load_cached() -> Result<PersonalRatingData, ExpectedValuesError> {
 /// published Random table. The generated filenames are region-specific; this
 /// build intentionally reads the NA dataset only.
 pub fn load_mode_tables_cached() -> PersonalRatingTables {
-    fn load_file(path: PathBuf) -> Option<PersonalRatingData> {
+    fn load_file(path: PathBuf, metadata_path: PathBuf) -> Option<PersonalRatingData> {
         let bytes = std::fs::read(path).ok()?;
         validate_expected_values(&bytes).ok()?;
         let mut table = PersonalRatingData::new();
         table.load_from_bytes(&bytes).ok()?;
+        if let Ok(metadata) = std::fs::read(metadata_path) {
+            if let Err(err) = table.load_metadata_from_bytes(&metadata) {
+                tracing::warn!("expected-values metadata could not be parsed: {err}");
+            }
+        }
         Some(table)
     }
 
@@ -213,8 +218,14 @@ pub fn load_mode_tables_cached() -> PersonalRatingTables {
         clan: None,
     };
     let base = wows_toolkit_config::storage_dir().unwrap_or_else(|| PathBuf::from("."));
-    tables.ranked = load_file(base.join("expected_values_na_ranked.json"));
-    tables.clan = load_file(base.join("expected_values_na_clan_battles.json"));
+    tables.ranked = load_file(
+        base.join("expected_values_na_ranked.json"),
+        base.join("expected_values_na_ranked_metadata.json"),
+    );
+    tables.clan = load_file(
+        base.join("expected_values_na_clan_battles.json"),
+        base.join("expected_values_na_metadata.json"),
+    );
     tables
 }
 
