@@ -781,7 +781,7 @@ pub fn ReplayPanel(
         let Some(loaded) = state.with(LoadState::loaded) else { return };
         load_twitch_candidates(services, owner.get_value(), loaded.model.clone());
         load_twitch_history(services, owner.get_value(), loaded.model.clone());
-        load_local_clan_history(services, owner.get_value(), loaded.model.clone());
+        load_local_clan_history(services, owner.get_value(), loaded.model.clone(), rating_now.get_value());
     });
 
     let read = move |cause: Option<ReparseCause>| {
@@ -1449,12 +1449,21 @@ fn load_local_clan_history(
     services: Services,
     owner: Option<Owner>,
     model: ArcRwSignal<Rc<ReplayReportModel>>,
+    rating: Option<Arc<PersonalRatingTables>>,
 ) {
     let Some(pool) = services.settings.pool() else { return };
-    let (keys, before_timestamp) = model.with_untracked(|model| {
-        (model.local_clan_history_keys(), model.timestamp.to_string())
+    let (keys, before_timestamp, scope, mc_version) = model.with_untracked(|model| {
+        (
+            model.local_clan_history_keys(),
+            model.timestamp.to_string(),
+            model.rows.first().map(|row| row.rating_scope),
+            model.rows.iter().find_map(|row| row.match_contribution.as_ref().map(|mc| format!("{:?}", mc.version))),
+        )
     });
     if keys.is_empty() { return; }
+    let expected_values_timestamp = rating.as_deref()
+        .and_then(|tables| scope.and_then(|scope| tables.for_scope(scope)))
+        .and_then(|table| table.expected_values_timestamp());
 
     spawn_in(owner, async move {
         let found = services.on_tokio(async move {
@@ -1462,6 +1471,7 @@ fn load_local_clan_history(
             for (account_id, ship_id) in keys {
                 let record = local_player_ship_history(
                     &pool, account_id, ship_id, Some("na"), &before_timestamp,
+                    mc_version.as_deref(), expected_values_timestamp,
                 ).await?;
                 history.insert((account_id, ship_id), record);
             }
