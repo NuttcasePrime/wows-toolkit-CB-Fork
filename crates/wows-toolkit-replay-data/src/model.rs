@@ -636,6 +636,7 @@ impl ReplayReportModel {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .ok().map(|duration| duration.as_secs());
         let replay_complete = self.battle_result.is_some();
+        let replay_version = self.context.version.clone();
 
         for row in &mut self.rows {
             row.confidence = None;
@@ -668,6 +669,10 @@ impl ReplayReportModel {
             let mode_matches = table.benchmark_mode()
                 .map(|mode| mode.eq_ignore_ascii_case(expected_mode))
                 .unwrap_or(true);
+            let game_version_matches = match table.benchmark_game_versions() {
+                [version] => Some(version == &replay_version),
+                _ => None,
+            };
             let benchmark_age_days = table.expected_values_timestamp().and_then(|timestamp| {
                 now.and_then(|now| now.checked_sub(timestamp))
                     .map(|age| age as f64 / 86_400.0)
@@ -682,7 +687,7 @@ impl ReplayReportModel {
             row.confidence = ConfidenceAssessment::calculate(ConfidenceInputs {
                 sample_count: table.sample_count(ship_id),
                 benchmark_age_days,
-                game_version_matches: None,
+                game_version_matches,
                 region_matches,
                 mode_matches,
                 benchmark_metric_coverage: benchmark_coverage,
@@ -711,8 +716,8 @@ impl ReplayReportModel {
                     other => other,
                 }.to_owned())),
                 benchmark_region: table.benchmark_region().map(|region| region.to_ascii_uppercase()),
-                benchmark_game_version: table.benchmark_game_version().map(str::to_owned),
-                benchmark_season: table.benchmark_season().map(str::to_owned),
+                benchmark_game_version: table.benchmark_game_version(),
+                benchmark_season: table.benchmark_season(),
             });
         }
     }
