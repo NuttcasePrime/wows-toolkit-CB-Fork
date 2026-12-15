@@ -40,9 +40,38 @@ impl Columns {
         if let Some(arrangement) = arrangement {
             columns.arrangement = ColumnArrangement::from_stored(arrangement);
         }
-        for (slot, width) in columns.widths.iter_mut().zip(widths.into_iter().flatten()) {
-            // A width narrower than the grip would leave a column that cannot be grabbed to widen.
-            *slot = width.map(|width| ColumnWidth(width.max(ColumnWidth::MIN.0)));
+        if let Some(widths) = widths {
+            // Confidence was added between MC and Base XP. Older saved width
+            // vectors have 17 entries, so map them by their former column
+            // identities rather than shifting every width after MC.
+            const PRE_CONFIDENCE_ORDER: [ReplayColumn; 17] = [
+                ReplayColumn::Name,
+                ReplayColumn::ShipName,
+                ReplayColumn::Skills,
+                ReplayColumn::PersonalRating,
+                ReplayColumn::MatchContribution,
+                ReplayColumn::BaseXp,
+                ReplayColumn::RawXp,
+                ReplayColumn::Kills,
+                ReplayColumn::ObservedDamage,
+                ReplayColumn::ActualDamage,
+                ReplayColumn::ReceivedDamage,
+                ReplayColumn::SpottingDamage,
+                ReplayColumn::PotentialDamage,
+                ReplayColumn::Hits,
+                ReplayColumn::Heals,
+                ReplayColumn::DistanceTraveled,
+                ReplayColumn::TimeLived,
+            ];
+            let order: &[ReplayColumn] = if widths.len() == PRE_CONFIDENCE_ORDER.len() {
+                &PRE_CONFIDENCE_ORDER
+            } else {
+                &ReplayColumn::ALL
+            };
+            for (col, width) in order.iter().zip(widths.iter()) {
+                columns.widths[*col as usize] =
+                    width.map(|width| ColumnWidth(width.max(ColumnWidth::MIN.0)));
+            }
         }
 
         columns
@@ -156,6 +185,21 @@ mod tests {
         let layout = columns.layout(&SHOWN);
 
         assert_eq!(columns.with_layout(&layout, &SHOWN), columns);
+    }
+
+    #[test]
+    fn adding_confidence_preserves_existing_saved_column_widths() {
+        let old_widths = vec![
+            Some(101.0), Some(102.0), Some(103.0), Some(104.0), Some(105.0),
+            Some(106.0), Some(107.0), Some(108.0), Some(109.0), Some(110.0),
+            Some(111.0), Some(112.0), Some(113.0), Some(114.0), Some(115.0),
+            Some(116.0), Some(117.0),
+        ];
+        let columns = Columns::from_stored(None, Some(&old_widths));
+        assert_eq!(columns.widths[ReplayColumn::MatchContribution as usize], Some(ColumnWidth(105.0)));
+        assert_eq!(columns.widths[ReplayColumn::Confidence as usize], None);
+        assert_eq!(columns.widths[ReplayColumn::BaseXp as usize], Some(ColumnWidth(106.0)));
+        assert_eq!(columns.widths[ReplayColumn::TimeLived as usize], Some(ColumnWidth(117.0)));
     }
 
     #[test]
