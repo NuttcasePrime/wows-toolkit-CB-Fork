@@ -763,6 +763,8 @@ mod tests {
         assert_eq!(columns.first(), Some(&ReplayColumn::Name));
         assert!(columns.contains(&ReplayColumn::Name));
         assert!(columns.contains(&ReplayColumn::PersonalRating));
+        assert!(columns.contains(&ReplayColumn::MatchContribution));
+        assert!(columns.contains(&ReplayColumn::Confidence));
     }
 
     #[test]
