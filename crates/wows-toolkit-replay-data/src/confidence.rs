@@ -49,6 +49,9 @@ pub struct ConfidenceAssessment {
     pub label: ConfidenceLabel,
     pub benchmark_score: f64,
     pub match_quality_score: f64,
+    /// Raw sample count is kept alongside its score; absence means unknown.
+    pub sample_count: Option<u64>,
+    pub benchmark_age_days: Option<f64>,
     pub factors: Vec<ConfidenceFactor>,
     pub benchmark_source: Option<String>,
     pub benchmark_mode: Option<String>,
@@ -98,7 +101,10 @@ impl ConfidenceAssessment {
             .map(|(name, score, weight, known)| ConfidenceFactor { name, score, weight, known })
             .collect();
         Some(Self {
-            score, label, benchmark_score, match_quality_score, factors,
+            score, label, benchmark_score, match_quality_score,
+            sample_count: input.sample_count,
+            benchmark_age_days: input.benchmark_age_days,
+            factors,
             benchmark_source: input.benchmark_source,
             benchmark_mode: input.benchmark_mode,
             benchmark_region: input.benchmark_region,
