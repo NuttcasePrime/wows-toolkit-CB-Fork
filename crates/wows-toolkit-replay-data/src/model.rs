@@ -660,7 +660,7 @@ impl ReplayReportModel {
                 })
             });
             let expected_mode = match row.rating_scope {
-                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random) => "random",
+                RatingScope::Rated(RatedBattle::Random) => "random",
                 RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked) => "ranked",
                 RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan) => "clan_battles",
                 RatingScope::Unrated => continue,
