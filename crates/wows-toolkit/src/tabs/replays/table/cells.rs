@@ -97,6 +97,11 @@ pub(super) fn role_color(role: ColorRole) -> String {
         ColorRole::Player(kind) => player_color(kind).to_owned(),
         ColorRole::PrTier(category) => format!("var(--wt-pr-{}-text)", rating_band_name(category)),
         ColorRole::PrTierTint(category) => format!("var(--wt-pr-{}-hue)", rating_band_name(category)),
+        ColorRole::Confidence(label) => match label {
+            wows_toolkit_replay_data::confidence::ConfidenceLabel::Low => "var(--wt-color-loss)".to_owned(),
+            wows_toolkit_replay_data::confidence::ConfidenceLabel::Moderate => "var(--wt-color-warn)".to_owned(),
+            wows_toolkit_replay_data::confidence::ConfidenceLabel::High => "var(--wt-color-win)".to_owned(),
+        },
         ColorRole::CaptainPoints(tier) => match tier {
             CaptainPointsTier::Bad => "var(--wt-color-loss)",
             CaptainPointsTier::Warning => "var(--wt-color-warn)",
