@@ -374,6 +374,8 @@ mod tests {
         assert_eq!(table.sample_count(42u64.into()), Some(7));
         assert_eq!(table.benchmark_region(), Some("na"));
         assert_eq!(table.benchmark_mode(), Some("clan_battles"));
+        assert_eq!(table.benchmark_game_version(), Some("v1".to_owned()));
+        assert_eq!(table.benchmark_season(), None);
         assert_eq!(table.expected_values_timestamp(), Some(200));
     }
 
