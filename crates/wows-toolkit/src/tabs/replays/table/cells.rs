@@ -469,9 +469,9 @@ fn rating_cell(col: ReplayColumn, row: &TableRow, cx: TableCx) -> AnyView {
     let hidden = row.row.should_hide_stats() && !row.debug;
     let figure = match col {
         ReplayColumn::MatchContribution => {
-            row.row.match_contribution.clone().map(|rating| RatedFigure::MatchContribution(Box::new(rating)))
+            row.row.match_contribution.clone().filter(|rating| rating.mc.is_finite()).map(|rating| RatedFigure::MatchContribution(Box::new(rating)))
         }
-        _ => row.row.personal_rating.clone().filter(|rating| rating.breakdown.is_some()).map(RatedFigure::Personal),
+        _ => row.row.personal_rating.clone().filter(|rating| rating.pr.is_finite() && rating.breakdown.is_some()).map(RatedFigure::Personal),
     };
     let cell = cell_value(&row.row, col, row.debug);
 
