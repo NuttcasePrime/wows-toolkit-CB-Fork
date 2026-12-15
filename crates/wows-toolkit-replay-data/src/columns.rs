@@ -918,6 +918,26 @@ mod tests {
     }
 
     #[test]
+    fn confidence_is_na_without_a_calculated_rating() {
+        let row = base_row(1, Relation::new(0), true);
+        let cell = cell_value(&row, ReplayColumn::Confidence, false);
+        assert_eq!(cell.text, "N/A");
+        assert_eq!(cell.color, None);
+    }
+
+    #[test]
+    fn confidence_is_separate_from_the_pr_tier_color() {
+        let row = PlayerRow {
+            personal_rating: Some(PersonalRatingResult::new(1600.0)),
+            ..base_row(1, Relation::new(0), true)
+        };
+        let cell = cell_value(&row, ReplayColumn::Confidence, false);
+        assert!(cell.text.parse::<f64>().is_ok());
+        assert!(matches!(cell.color, Some(ColorRole::Confidence(_))));
+        assert!(cell.hover.as_deref().unwrap_or_default().contains("not a probability"));
+    }
+
+    #[test]
     fn cell_value_personal_rating_missing_is_a_dash() {
         let row = base_row(1, Relation::new(0), true);
         let cell = cell_value(&row, ReplayColumn::PersonalRating, false);
@@ -954,6 +974,7 @@ mod tests {
                 scrolling: vec![
                     ReplayColumn::PersonalRating,
                     ReplayColumn::MatchContribution,
+                    ReplayColumn::Confidence,
                     ReplayColumn::Kills,
                     ReplayColumn::ObservedDamage,
                     ReplayColumn::ActualDamage,
