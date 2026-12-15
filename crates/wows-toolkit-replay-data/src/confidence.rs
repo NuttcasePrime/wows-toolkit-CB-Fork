@@ -17,7 +17,7 @@ impl ConfidenceLabel {
 }
 
 /// Objective evidence available for the benchmark and the replay being rated.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ConfidenceInputs {
     pub sample_count: Option<u64>,
     pub benchmark_age_days: Option<f64>,
