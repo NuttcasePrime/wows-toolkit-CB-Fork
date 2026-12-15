@@ -934,6 +934,11 @@ mod tests {
             benchmark_metric_coverage: 1.0,
             replay_complete: true,
             match_metric_coverage: 1.0,
+            benchmark_source: Some("fixture".to_owned()),
+            benchmark_mode: Some("Random".to_owned()),
+            benchmark_region: Some("NA".to_owned()),
+            benchmark_game_version: None,
+            benchmark_season: None,
         }).unwrap();
         let row = PlayerRow {
             personal_rating: Some(PersonalRatingResult::new(1600.0)),
