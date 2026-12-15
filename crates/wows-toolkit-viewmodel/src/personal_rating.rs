@@ -212,8 +212,18 @@ pub fn load_mode_tables_cached() -> PersonalRatingTables {
         Some(table)
     }
 
+    let mut random = load_cached().ok();
+    if let Some(table) = random.as_mut() {
+        // The published endpoint does not provide a sample count sidecar,
+        // but its source, region and battle mode are known by construction.
+        if let Err(err) = table.load_metadata_from_bytes(
+            br#"{"source":"wows_numbers","region":"na","mode":"random"}"#,
+        ) {
+            tracing::warn!("Random expected-values metadata could not be initialized: {err}");
+        }
+    }
     let mut tables = PersonalRatingTables {
-        random: load_cached().ok(),
+        random,
         ranked: None,
         clan: None,
     };
