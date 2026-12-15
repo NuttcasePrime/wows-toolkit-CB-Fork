@@ -230,6 +230,95 @@ pub async fn persist_local_player_history(
     Ok(stored)
 }
 
+/// Compact historical context for one player in one ship, drawn only from
+/// this installation's locally indexed Clan Battle replays.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LocalPlayerShipHistory {
+    pub total_matches: u64,
+    pub recent_matches: u64,
+    pub average_damage: Option<f64>,
+    pub average_match_contribution: Option<f64>,
+    /// Percent change in the latest five matches versus the preceding five.
+    pub recent_damage_change_pct: Option<f64>,
+    pub recent_mc_change_pct: Option<f64>,
+}
+
+/// Reads the local-only history for one account/ship/region combination.
+/// No player names or clan metadata are involved.
+pub async fn local_player_ship_history(
+    pool: &SqlitePool,
+    account_id: u64,
+    ship_id: u64,
+    region: Option<&str>,
+) -> Result<LocalPlayerShipHistory, sqlx::Error> {
+    let summary = sqlx::query(
+        "SELECT COUNT(*) AS matches, AVG(CAST(damage AS REAL)) AS average_damage,
+                AVG(match_contribution) AS average_mc
+         FROM local_clan_battle_player_history
+         WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
+           AND game_mode = 'clan_battles'",
+    )
+    .bind(account_id as i64)
+    .bind(ship_id as i64)
+    .bind(region)
+    .fetch_one(pool)
+    .await?;
+    let total_matches: i64 = summary.try_get("matches")?;
+    let average_damage: Option<f64> = summary.try_get("average_damage")?;
+    let average_match_contribution: Option<f64> = summary.try_get("average_mc")?;
+
+    let recent = sqlx::query(
+        "SELECT damage, match_contribution
+         FROM local_clan_battle_player_history
+         WHERE account_id = ?1 AND ship_id = ?2 AND region IS ?3
+           AND game_mode = 'clan_battles'
+         ORDER BY played_at DESC, battle_key DESC LIMIT 10",
+    )
+    .bind(account_id as i64)
+    .bind(ship_id as i64)
+    .bind(region)
+    .fetch_all(pool)
+    .await?;
+
+    let values: Vec<(Option<f64>, Option<f64>)> = recent
+        .iter()
+        .map(|row| {
+            Ok((
+                row.try_get::<Option<i64>, _>("damage")?.map(|value| value as f64),
+                row.try_get::<Option<f64>, _>("match_contribution")?,
+            ))
+        })
+        .collect::<Result<_, sqlx::Error>>()?;
+    let recent_damage_change_pct = recent_change(&values, |value| value.0);
+    let recent_mc_change_pct = recent_change(&values, |value| value.1);
+
+    Ok(LocalPlayerShipHistory {
+        total_matches: total_matches.max(0) as u64,
+        recent_matches: values.len().min(5) as u64,
+        average_damage,
+        average_match_contribution,
+        recent_damage_change_pct,
+        recent_mc_change_pct,
+    })
+}
+
+/// Compares the latest five available values with the preceding five.
+/// Missing metric values are skipped independently; fewer than five in either
+/// window means there is not enough context to claim a trend.
+fn recent_change(
+    values: &[(Option<f64>, Option<f64>)],
+    metric: impl Fn(&(Option<f64>, Option<f64>)) -> Option<f64>,
+) -> Option<f64> {
+    let recent: Vec<f64> = values.iter().take(5).filter_map(&metric).collect();
+    let previous: Vec<f64> = values.iter().skip(5).take(5).filter_map(&metric).collect();
+    if recent.len() < 5 || previous.len() < 5 {
+        return None;
+    }
+    let recent_average = recent.iter().sum::<f64>() / recent.len() as f64;
+    let previous_average = previous.iter().sum::<f64>() / previous.len() as f64;
+    (previous_average > 0.0).then_some((recent_average - previous_average) / previous_average * 100.0)
+}
+
 /// Builds the runtime Clan Battles expected-values table from local replay samples.
 ///
 /// The table uses the exact same fields and win-rate units as the Wargaming
