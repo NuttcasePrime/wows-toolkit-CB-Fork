@@ -121,8 +121,10 @@ pub struct ExpectedValuesMetadata {
     pub source: Option<String>,
     pub region: Option<String>,
     pub mode: Option<String>,
-    pub game_version: Option<String>,
-    pub season: Option<String>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub seasons: Vec<String>,
     #[serde(default)]
     pub ship_samples: HashMap<String, u64>,
 }
@@ -189,12 +191,30 @@ impl PersonalRatingData {
         self.metadata.as_ref()?.source.as_deref()
     }
 
-    pub fn benchmark_game_version(&self) -> Option<&str> {
-        self.metadata.as_ref()?.game_version.as_deref()
+    pub fn benchmark_game_versions(&self) -> &[String] {
+        self.metadata.as_ref().map_or(&[], |metadata| metadata.game_versions.as_slice())
     }
 
-    pub fn benchmark_season(&self) -> Option<&str> {
-        self.metadata.as_ref()?.season.as_deref()
+    pub fn benchmark_seasons(&self) -> &[String] {
+        self.metadata.as_ref().map_or(&[], |metadata| metadata.seasons.as_slice())
+    }
+
+    pub fn benchmark_game_version(&self) -> Option<String> {
+        let versions = self.benchmark_game_versions();
+        match versions {
+            [version] => Some(version.clone()),
+            [] => None,
+            _ => Some(format!("Multiple versions ({})", versions.len())),
+        }
+    }
+
+    pub fn benchmark_season(&self) -> Option<String> {
+        let seasons = self.benchmark_seasons();
+        match seasons {
+            [season] => Some(season.clone()),
+            [] => None,
+            _ => Some(format!("Multiple seasons ({})", seasons.len())),
+        }
     }
 
     /// Load expected values from the given data
@@ -349,7 +369,7 @@ mod tests {
         let mut table = PersonalRatingData::new();
         table.load_from_bytes(br#"{"time":100,"data":{"42":{"average_damage_dealt":1.0,"average_frags":1.0,"win_rate":50.0}}}"#)
             .unwrap();
-        table.load_metadata_from_bytes(br#"{"generated_at":200,"source":"local_replays","region":"na","mode":"clan_battles","ship_samples":{"42":7}}"#)
+        table.load_metadata_from_bytes(br#"{"generated_at":200,"source":"local_replays","region":"na","mode":"clan_battles","game_versions":["v1"],"seasons":[],"ship_samples":{"42":7}}"#)
             .unwrap();
         assert_eq!(table.sample_count(42u64.into()), Some(7));
         assert_eq!(table.benchmark_region(), Some("na"));
