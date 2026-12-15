@@ -754,6 +754,7 @@ ui-replay-column-distance_traveled = Distance Traveled
 ui-replay-column-skills = Skills
 ui-replay-column-personal_rating = PR
 ui-replay-column-match_contribution = MC
+ui-replay-column-confidence = Confidence
 
 ## ui.rating
 ui-rating-personal_rating = Personal Rating
