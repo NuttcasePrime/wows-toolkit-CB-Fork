@@ -5,6 +5,7 @@
 pub mod browser_tree;
 pub mod cap_layout_store;
 pub mod clan_battle_data;
+pub mod confidence;
 pub mod columns;
 pub mod damage_mix;
 pub mod directory_stats;
