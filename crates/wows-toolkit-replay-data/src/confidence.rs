@@ -4,6 +4,9 @@
 //! Unknown benchmark metadata is neutral (and explicitly marked unknown), not
 //! treated as zero. A mode mismatch means the benchmark is inapplicable.
 
+/// Increment when the confidence methodology or weights change.
+pub const CONFIDENCE_MODEL_VERSION: u32 = 1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfidenceLabel { Low, Moderate, High }
 
