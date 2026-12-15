@@ -57,8 +57,7 @@ use wowsunpack::game_params::provider::GameMetadataProvider;
 use wowsunpack::game_params::types::GameParamProvider;
 use wowsunpack::game_params::types::KnownCrewSkill;
 use wowsunpack::game_params::types::Species;
-use wowsunpack::rating_scope::RatingScope;
-use wows_core::rating_scope::RatedBattle;
+use wowsunpack::rating_scope::{RatedBattle, RatingScope};
 
 use crate::clan_battle_data::LocalPlayerShipHistory;
 use crate::confidence::{ConfidenceAssessment, ConfidenceInputs};
@@ -650,7 +649,7 @@ impl ReplayReportModel {
                 expected.average_frags,
                 expected.win_rate,
             ];
-            let covered = expected_metrics.iter().filter(|value| value.is_finite() && **value > 0.0).count();
+            let covered = expected_metrics.iter().filter(|value| value.is_finite() && **value >= 0.0).count();
             let benchmark_coverage = covered as f64 / expected_metrics.len() as f64;
             if covered == 0 { continue; }
 
@@ -662,8 +661,8 @@ impl ReplayReportModel {
             });
             let expected_mode = match row.rating_scope {
                 RatingScope::Rated(RatedBattle::Random) => "random",
-                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked) => "ranked",
-                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan) => "clan_battles",
+                RatingScope::Rated(RatedBattle::Ranked) => "ranked",
+                RatingScope::Rated(RatedBattle::Clan) => "clan_battles",
                 RatingScope::Unrated => continue,
             };
             let mode_matches = table.benchmark_mode()
