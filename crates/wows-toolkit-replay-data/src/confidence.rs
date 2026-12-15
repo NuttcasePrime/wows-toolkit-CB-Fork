@@ -97,6 +97,8 @@ impl ConfidenceAssessment {
         // confidence at Low rather than letting sample volume hide it.
         let score = if input.region_matches == Some(false) {
             combined_score.min(3.9)
+        } else if input.game_version_matches == Some(false) {
+            combined_score.min(6.9)
         } else {
             combined_score
         };
@@ -203,6 +205,16 @@ mod tests {
         let result = ConfidenceAssessment::calculate(input).unwrap();
         assert_eq!(result.label, ConfidenceLabel::Low);
         assert!(result.score <= 3.9);
+    }
+
+    #[test]
+    fn a_known_game_version_mismatch_cannot_be_high_confidence() {
+        let mut input = baseline();
+        input.sample_count = Some(100_000);
+        input.game_version_matches = Some(false);
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::Moderate);
+        assert!(result.score <= 6.9);
     }
 
     #[test]
