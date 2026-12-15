@@ -121,7 +121,9 @@ pub struct ExpectedValuesMetadata {
     pub source: Option<String>,
     pub region: Option<String>,
     pub mode: Option<String>,
-    #[serde(default)]
+    pub game_version: Option<String>,
+    pub season: Option<String>,
+    #[serde(default)
     pub ship_samples: HashMap<String, u64>,
 }
 
@@ -181,6 +183,18 @@ impl PersonalRatingData {
 
     pub fn benchmark_mode(&self) -> Option<&str> {
         self.metadata.as_ref()?.mode.as_deref()
+    }
+
+    pub fn benchmark_source(&self) -> Option<&str> {
+        self.metadata.as_ref()?.source.as_deref()
+    }
+
+    pub fn benchmark_game_version(&self) -> Option<&str> {
+        self.metadata.as_ref()?.game_version.as_deref()
+    }
+
+    pub fn benchmark_season(&self) -> Option<&str> {
+        self.metadata.as_ref()?.season.as_deref()
     }
 
     /// Load expected values from the given data
