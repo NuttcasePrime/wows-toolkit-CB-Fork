@@ -110,6 +110,18 @@ pub struct ShipBattleStats {
 #[derive(Debug, Default, Clone)]
 pub struct PersonalRatingData {
     data: Option<ExpectedValuesData>,
+    metadata: Option<ExpectedValuesMetadata>,
+}
+
+/// Optional provenance emitted beside locally generated expected-value tables.
+/// Public WoWS Numbers tables do not publish sample counts, so those remain unknown.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExpectedValuesMetadata {
+    pub generated_at: Option<u64>,
+    pub source: Option<String>,
+    pub region: Option<String>,
+    pub mode: Option<String>,
+    pub ship_samples: HashMap<String, u64>,
 }
 
 /// Expected-value tables kept strictly separate by rated battle type.
@@ -142,12 +154,32 @@ impl PersonalRatingTables {
 
 impl PersonalRatingData {
     pub fn new() -> Self {
-        Self { data: None }
+        Self { data: None, metadata: None }
     }
 
     /// Load expected values from parsed data
     pub fn load(&mut self, data: ExpectedValuesData) {
         self.data = Some(data);
+        self.metadata = None;
+    }
+
+    /// Loads optional source metadata from a sidecar JSON document.
+    pub fn load_metadata_from_bytes(&mut self, bytes: &[u8]) -> Result<(), serde_json::Error> {
+        self.metadata = Some(serde_json::from_slice(bytes)?);
+        Ok(())
+    }
+
+    /// The number of battle samples behind one ship's expected values, when known.
+    pub fn sample_count(&self, ship_id: GameParamId) -> Option<u64> {
+        self.metadata.as_ref()?.ship_samples.get(&ship_id.raw().to_string()).copied()
+    }
+
+    pub fn benchmark_region(&self) -> Option<&str> {
+        self.metadata.as_ref()?.region.as_deref()
+    }
+
+    pub fn benchmark_mode(&self) -> Option<&str> {
+        self.metadata.as_ref()?.mode.as_deref()
     }
 
     /// Load expected values from the given data
@@ -167,7 +199,8 @@ impl PersonalRatingData {
     /// not say whether there is anything to rate against.
     /// Unix timestamp carried by the expected-values snapshot, when published.
     pub fn expected_values_timestamp(&self) -> Option<u64> {
-        self.data.as_ref().map(|data| data.time)
+        self.metadata.as_ref().and_then(|metadata| metadata.generated_at)
+            .or_else(|| self.data.as_ref().map(|data| data.time))
     }
 
     pub fn ship_count(&self) -> usize {
