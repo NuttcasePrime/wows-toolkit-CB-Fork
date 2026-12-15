@@ -26,6 +26,7 @@ Reverse engineering notes and format specifications live in [`docs/`](docs/):
 - [BALLISTICS.md](docs/BALLISTICS.md) - Trajectory simulation, penetration, and splash mechanics
 - [MODELS.md](docs/MODELS.md) - `.geometry` file format specification
 - [TEAM_ADVANTAGE_SCORING.md](docs/TEAM_ADVANTAGE_SCORING.md) - Team advantage calculation algorithm
+- [CLAN_BATTLE_DATA_PRIVACY.md](docs/CLAN_BATTLE_DATA_PRIVACY.md) - Local Clan Battles history, expected-value samples, and data-sharing boundaries
 - [format_templates/](docs/format_templates/) - Binary format templates for 010 Editor
 
 ## Community Discussion
