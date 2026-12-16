@@ -924,9 +924,11 @@ mod tests {
                     indexed_at: now,
                     mode: IndexWriteMode::Incremental,
                 };
-                store_battle(&pool, battle, Some(&tables), &stored).await.unwrap();
+                store_battle(&pool, battle, None, &stored).await.unwrap();
 
                 assert_eq!(listed_rating(&pool, source, &path).await, None, "{label} replay must not use NA PR values");
+                let repaired = repair_missing_pr(&pool, &tables).await.unwrap();
+                assert_eq!(repaired, 0, "{label} replay must not be repaired against NA expected values");
                 assert_eq!(listed_match_contribution(&pool, source, &path).await, None, "{label} replay must not use NA MC values");
                 let history_rows: i64 = sqlx::query_scalar(
                     "SELECT COUNT(*) FROM local_clan_battle_player_history",

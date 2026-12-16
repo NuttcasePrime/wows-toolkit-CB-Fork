@@ -2355,8 +2355,11 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     let mut gaps = Vec::new();
 
     let record_rows = sqlx::query(
-        "SELECT r.record_id, r.self_ship_id, r.self_damage, r.self_kills, r.outcome, m.game_type, m.match_group \
+        "SELECT r.record_id, r.self_ship_id, r.self_damage, r.self_kills, r.outcome, m.game_type, m.match_group, \
+                self_vehicle.realm AS self_realm \
          FROM replay_record r JOIN indexed_match m ON m.arena_id = r.arena_id \
+         LEFT JOIN indexed_vehicle self_vehicle ON self_vehicle.arena_id = r.arena_id \
+              AND self_vehicle.account_id = r.self_account_id AND self_vehicle.ship_id = r.self_ship_id \
          WHERE r.self_pr IS NULL AND r.self_ship_id IS NOT NULL AND r.self_damage IS NOT NULL",
     )
     .fetch_all(pool)
@@ -2365,6 +2368,10 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         let rating_scope = row_rating_scope(row)?;
         if !rating_scope.is_rated() {
             continue;
+        }
+        if rating_scope == RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            let realm: Option<String> = row.try_get("self_realm")?;
+            if !is_na_rating_region(realm.as_deref()) { continue; }
         }
         let damage: i64 = row.try_get("self_damage")?;
         let Ok(damage) = u64::try_from(damage) else {
@@ -2384,7 +2391,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     }
 
     let vehicle_rows = sqlx::query(
-        "SELECT v.arena_id, v.account_id, v.ship_id, v.damage, v.kills, m.game_type, m.match_group, \
+        "SELECT v.arena_id, v.account_id, v.ship_id, v.damage, v.kills, v.realm, m.game_type, m.match_group, \
                 (SELECT rr.outcome FROM replay_record rr WHERE rr.arena_id = v.arena_id \
                    ORDER BY (rr.file_mtime IS NOT NULL) DESC, rr.indexed_at DESC LIMIT 1) AS outcome \
          FROM indexed_vehicle v JOIN indexed_match m ON m.arena_id = v.arena_id \
@@ -2396,6 +2403,10 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         let rating_scope = row_rating_scope(row)?;
         if !rating_scope.is_rated() {
             continue;
+        }
+        if rating_scope == RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            let realm: Option<String> = row.try_get("realm")?;
+            if !is_na_rating_region(realm.as_deref()) { continue; }
         }
         let damage: i64 = row.try_get("damage")?;
         let Ok(damage) = u64::try_from(damage) else {
@@ -2420,6 +2431,14 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     }
 
     Ok(gaps)
+}
+
+/// Whether the replay's realm positively identifies the North American server.
+fn is_na_rating_region(realm: Option<&str>) -> bool {
+    realm.is_some_and(|realm| {
+        let realm = realm.trim();
+        realm.eq_ignore_ascii_case("com") || realm.eq_ignore_ascii_case("na")
+    })
 }
 
 /// The rating scope of a row that selects `m.game_type` and `m.match_group`.
