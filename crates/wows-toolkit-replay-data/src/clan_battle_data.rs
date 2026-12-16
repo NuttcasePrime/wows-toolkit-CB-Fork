@@ -606,11 +606,23 @@ mod tests {
             let directory = tempfile::tempdir().unwrap();
             let pool = wows_toolkit_config::open_db_at(&directory.path().join("migration.sqlite")).await.unwrap();
             let legacy_version = "Version { major: 15, minor: 4, patch: 0, build: Some(11965230) }";
-            for (battle_key, region) in [("na-legacy", Some("na")), ("eu-legacy", Some("eu")), ("unknown-legacy", None)] {
+            for (battle_key, region) in [
+                ("na-legacy", Some("na")),
+                ("na-uppercase", Some(" NA ")),
+                ("com-legacy", Some("com")),
+                ("eu-legacy", Some("eu")),
+                ("unknown-legacy", None),
+            ] {
                 sqlx::query("INSERT INTO clan_battle_sample_battle (battle_key, region, played_at, map, game_mode, game_version) VALUES (?1, ?2, '2026-12-01T00:00:00Z', 'map', 'cvc_domination', ?3)")
                     .bind(battle_key).bind(region).bind(legacy_version).execute(&pool).await.unwrap();
                 sqlx::query("INSERT INTO local_clan_battle_player_history (battle_key, account_id, ship_id, region, played_at, game_version) VALUES (?1, ?2, 7, ?3, '2026-12-01T00:00:00Z', ?4)")
-                    .bind(battle_key).bind(match battle_key { "na-legacy" => 42_i64, "eu-legacy" => 43_i64, _ => 44_i64 })
+                    .bind(battle_key).bind(match battle_key {
+                    "na-legacy" => 42_i64,
+                    "na-uppercase" => 45_i64,
+                    "com-legacy" => 46_i64,
+                    "eu-legacy" => 43_i64,
+                    _ => 44_i64,
+                })
                     .bind(region).bind(legacy_version).execute(&pool).await.unwrap();
                 sqlx::query("INSERT INTO clan_battle_sample_ship (battle_key, slot, ship_id, damage, frags, outcome) VALUES (?1, 0, 7, 1000, 1, 'win')")
                     .bind(battle_key).execute(&pool).await.unwrap();
@@ -621,12 +633,16 @@ mod tests {
             let history_version: String = sqlx::query_scalar("SELECT game_version FROM local_clan_battle_player_history WHERE battle_key = 'na-legacy'").fetch_one(&pool).await.unwrap();
             assert_eq!(sample_version, "15.4.0");
             assert_eq!(history_version, "15.4.0");
+            let canonical_versions: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM clan_battle_sample_battle WHERE game_version = '15.4.0'",
+            ).fetch_one(&pool).await.unwrap();
+            assert_eq!(canonical_versions, 3);
             let sample_battles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM clan_battle_sample_battle").fetch_one(&pool).await.unwrap();
             let sample_ships: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM clan_battle_sample_ship").fetch_one(&pool).await.unwrap();
             let player_history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_clan_battle_player_history").fetch_one(&pool).await.unwrap();
-            assert_eq!(sample_battles, 1);
-            assert_eq!(sample_ships, 1);
-            assert_eq!(player_history, 1);
+            assert_eq!(sample_battles, 3);
+            assert_eq!(sample_ships, 3);
+            assert_eq!(player_history, 3);
         });
     }
 }

@@ -644,7 +644,7 @@ fn confidence_cell(row: &PlayerRow) -> CellValue {
     }
     let Some(assessment) = row.confidence.as_ref() else {
         return CellValue::colored("N/A", ColorRole::Muted).with_hover(
-            "Confidence is unavailable because no applicable mode-specific benchmark exists for this ship.",
+            "Confidence is unavailable because this replay is not an eligible NA Clan Battle or no applicable benchmark exists for this ship.",
         );
     };
 

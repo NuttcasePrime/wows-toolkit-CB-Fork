@@ -430,10 +430,8 @@ fn shows_twitch_history(row: &PlayerRow) -> bool {
     !row.is_bot && !row.is_self && row.db_id.raw() != 0
 }
 
-/// A replay's player table: rows plus the outcome and the active column set.
-/// `columns` starts as every `ReplayColumn` (mirroring `UiReport::new`'s
-/// initial full list); callers apply `columns::default_columns(&settings)` to
-/// filter the optional ones.
+/// The columns available to a replay at its rating scope. Confidence is
+/// specific to NA Clan Battles; other modes omit it entirely.
 fn replay_columns_for_scope(scope: RatingScope) -> Vec<ReplayColumn> {
     ReplayColumn::ALL.into_iter()
         .filter(|column| *column != ReplayColumn::Confidence || scope == RatingScope::Rated(RatedBattle::Clan))
@@ -448,6 +446,8 @@ fn benchmark_metric_coverage(average_damage: f64, average_frags: f64, win_rate: 
 }
 
 /// A replay's player table: rows plus the outcome and the active column set.
+/// The active columns respect the battle's rating scope; user visibility
+/// preferences are applied by the table after construction.
 pub struct ReplayReportModel {
     pub self_team: TeamId,
     pub rows: Vec<PlayerRow>,

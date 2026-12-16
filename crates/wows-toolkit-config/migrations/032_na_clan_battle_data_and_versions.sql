@@ -1,7 +1,7 @@
 -- These auxiliary datasets are separate from the replay index. Only known NA
 -- Clan Battle records are retained for benchmark and player-history tracking.
-UPDATE clan_battle_sample_battle SET region = 'na' WHERE lower(trim(region)) = 'com';
-UPDATE local_clan_battle_player_history SET region = 'na' WHERE lower(trim(region)) = 'com';
+UPDATE clan_battle_sample_battle SET region = 'na' WHERE lower(trim(region)) IN ('na', 'com');
+UPDATE local_clan_battle_player_history SET region = 'na' WHERE lower(trim(region)) IN ('na', 'com');
 
 DELETE FROM clan_battle_sample_ship
 WHERE battle_key IN (
