@@ -1168,6 +1168,14 @@ mod tests {
     use crate::test_support;
 
     #[test]
+    fn confidence_requires_positive_finite_expected_damage_coverage() {
+        assert_eq!(benchmark_metric_coverage(0.0, 1.0, 50.0), None);
+        assert_eq!(benchmark_metric_coverage(-1.0, 1.0, 50.0), None);
+        assert_eq!(benchmark_metric_coverage(f64::NAN, 1.0, 50.0), None);
+        assert_eq!(benchmark_metric_coverage(10_000.0, 1.0, 50.0), Some(1.0));
+    }
+
+    #[test]
     fn separate_number_groups_by_thousands() {
         assert_eq!(separate_number(1_234_567i64), "1,234,567");
         assert_eq!(separate_number(0i64), "0");
