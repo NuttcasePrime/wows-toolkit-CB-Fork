@@ -901,6 +901,46 @@ mod tests {
     }
 
     #[test]
+    fn non_na_and_unknown_clan_replays_do_not_use_na_expected_values_or_history() {
+        runtime().block_on(async {
+            for (label, realm) in [("eu", Some("eu")), ("unknown", None)] {
+                let pool = wows_toolkit_config::test_pool().await;
+                let path = PathBuf::from(format!("G:/wows/replays/clan-{label}.wowsreplay"));
+                let mut battle = battle_of_type("ClanBattle", "clan");
+                battle.normalized.players.iter_mut().find(|player| player.is_self)
+                    .expect("fixture self player").realm = realm.map(str::to_owned);
+
+                let tables = PersonalRatingTables {
+                    random: None,
+                    ranked: None,
+                    clan: Some(expected_values(100.0)),
+                };
+                let now = Timestamp::now();
+                let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+                let stored = StoredReplay {
+                    path: &path,
+                    file_mtime: None,
+                    source_id: source,
+                    indexed_at: now,
+                    mode: IndexWriteMode::Incremental,
+                };
+                store_battle(&pool, battle, Some(&tables), &stored).await.unwrap();
+
+                assert_eq!(listed_rating(&pool, source, &path).await, None, "{label} replay must not use NA PR values");
+                assert_eq!(listed_match_contribution(&pool, source, &path).await, None, "{label} replay must not use NA MC values");
+                let history_rows: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM local_clan_battle_player_history",
+                ).fetch_one(&pool).await.unwrap();
+                let contribution_rows: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM clan_battle_sample_battle",
+                ).fetch_one(&pool).await.unwrap();
+                assert_eq!(history_rows, 0, "{label} replay must not enter local player history");
+                assert_eq!(contribution_rows, 0, "{label} replay must not enter benchmark samples");
+            }
+        });
+    }
+
+    #[test]
     fn clan_battles_do_not_fall_back_to_random_expected_values() {
         runtime().block_on(async {
             let pool = wows_toolkit_config::test_pool().await;

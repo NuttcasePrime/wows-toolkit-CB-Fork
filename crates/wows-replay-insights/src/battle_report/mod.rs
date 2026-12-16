@@ -41,6 +41,7 @@ use wowsunpack::game_params::types::Species;
 use wowsunpack::game_types::BattleType;
 use wowsunpack::game_types::DamageStatCategory;
 use wowsunpack::game_types::FinishType;
+use wowsunpack::rating_scope::RatedBattle;
 use wowsunpack::rating_scope::RatingScope;
 use wowsunpack::recognized::Recognized;
 
@@ -345,6 +346,18 @@ impl NormalizedPlayer {
 }
 
 impl NormalizedBattleReport {
+    /// The NA Clan Battle table is valid only when the replay positively
+    /// identifies its recording player as belonging to the NA realm.
+    fn is_na_clan_battle(&self) -> bool {
+        self.metadata.rating_scope() == RatingScope::Rated(RatedBattle::Clan)
+            && self.players.iter().find(|player| player.is_self)
+                .and_then(|player| player.realm.as_deref())
+                .is_some_and(|realm| {
+                    let realm = realm.trim();
+                    realm.eq_ignore_ascii_case("com") || realm.eq_ignore_ascii_case("na")
+                })
+    }
+
     /// Rates every player against `table`, from this battle alone. An
     /// unrated battle is left without ratings.
     ///
@@ -388,7 +401,11 @@ impl NormalizedBattleReport {
     /// Mode-aware PR population. The replay's own scope selects exactly one table;
     /// absent mode data deliberately produces no rating rather than falling back.
     pub fn populate_personal_ratings_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) {
-        let Some(table) = tables.for_scope(self.metadata.rating_scope()) else { return };
+        let scope = self.metadata.rating_scope();
+        if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
+            return;
+        }
+        let Some(table) = tables.for_scope(scope) else { return };
         let is_win = matches!(self.metadata.resolved_battle_result(), Some(BattleResult::Win(_)));
         for player in &mut self.players {
             if player.personal_rating.is_some() { continue; }
@@ -400,7 +417,11 @@ impl NormalizedBattleReport {
 
     /// Mode-aware MC population. No other mode's expected values can be used.
     pub fn populate_match_contribution_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) -> bool {
-        let Some(table) = tables.for_scope(self.metadata.rating_scope()).filter(|table| table.is_loaded()) else {
+        let scope = self.metadata.rating_scope();
+        if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
+            return false;
+        }
+        let Some(table) = tables.for_scope(scope).filter(|table| table.is_loaded()) else {
             return false;
         };
         let saw_battle_end = self.metadata.battle_result.is_some();

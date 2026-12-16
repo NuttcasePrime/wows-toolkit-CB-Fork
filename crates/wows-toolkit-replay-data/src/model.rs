@@ -624,10 +624,14 @@ impl ReplayReportModel {
     /// reopened. Startup loads the table before any replay can be opened, so
     /// that window is not one a user meets.
     pub fn populate_personal_ratings(&mut self, tables: &PersonalRatingTables) {
+        let is_na_clan_battle = self.rows.iter().any(|row| row.rating_scope == RatingScope::Rated(RatedBattle::Clan))
+            && self.rows.iter().find(|row| row.is_self)
+                .is_some_and(|row| crate::clan_battle_data::is_na_realm(row.realm.as_deref()));
         let is_win = matches!(self.battle_result, Some(BattleResult::Win(_)));
 
         for row in &mut self.rows {
-            if row.personal_rating.is_some() || !row.rating_scope.is_rated() {
+            if (row.rating_scope == RatingScope::Rated(RatedBattle::Clan) && !is_na_clan_battle)
+                || row.personal_rating.is_some() || !row.rating_scope.is_rated() {
                 continue;
             }
             let Some(pr_data) = tables.for_scope(row.rating_scope) else { continue };
