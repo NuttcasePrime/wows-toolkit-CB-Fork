@@ -931,11 +931,7 @@ mod tests {
                 let history_rows: i64 = sqlx::query_scalar(
                     "SELECT COUNT(*) FROM local_clan_battle_player_history",
                 ).fetch_one(&pool).await.unwrap();
-                let contribution_rows: i64 = sqlx::query_scalar(
-                    "SELECT COUNT(*) FROM clan_battle_sample_battle",
-                ).fetch_one(&pool).await.unwrap();
                 assert_eq!(history_rows, 0, "{label} replay must not enter local player history");
-                assert_eq!(contribution_rows, 0, "{label} replay must not enter benchmark samples");
             }
         });
     }

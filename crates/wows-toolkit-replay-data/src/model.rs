@@ -1503,6 +1503,26 @@ mod tests {
     }
 
     #[test]
+    fn non_na_clan_battle_rows_do_not_receive_na_pr_or_confidence() {
+        let mut model = model_rated_as("ClanBattle", "clan");
+        for row in &mut model.rows {
+            row.personal_rating = None;
+            row.confidence = None;
+            if row.is_self {
+                row.realm = Some("eu".to_owned());
+            }
+        }
+        let tables = PersonalRatingTables {
+            random: None,
+            ranked: None,
+            clan: Some(fixture_personal_rating_data()),
+        };
+        model.populate_personal_ratings(&tables);
+        assert!(model.rows.iter().all(|row| row.personal_rating.is_none()));
+        assert!(model.rows.iter().all(|row| row.confidence.is_none()));
+    }
+
+    #[test]
     fn populate_personal_ratings_computes_pr_from_row_ship_id_damage_and_win() {
         use wows_replay_insights::personal_rating::PersonalRatingCategory;
 
