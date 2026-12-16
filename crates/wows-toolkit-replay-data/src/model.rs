@@ -434,6 +434,20 @@ fn shows_twitch_history(row: &PlayerRow) -> bool {
 /// `columns` starts as every `ReplayColumn` (mirroring `UiReport::new`'s
 /// initial full list); callers apply `columns::default_columns(&settings)` to
 /// filter the optional ones.
+fn replay_columns_for_scope(scope: RatingScope) -> Vec<ReplayColumn> {
+    ReplayColumn::ALL.into_iter()
+        .filter(|column| *column != ReplayColumn::Confidence || scope == RatingScope::Rated(RatedBattle::Clan))
+        .collect()
+}
+
+fn benchmark_metric_coverage(average_damage: f64, average_frags: f64, win_rate: f64) -> Option<f64> {
+    if !average_damage.is_finite() || average_damage <= 0.0 { return None; }
+    let covered = [true, average_frags.is_finite() && average_frags >= 0.0, win_rate.is_finite() && win_rate >= 0.0]
+        .into_iter().filter(|covered| *covered).count();
+    Some(covered as f64 / 3.0)
+}
+
+/// A replay's player table: rows plus the outcome and the active column set.
 pub struct ReplayReportModel {
     pub self_team: TeamId,
     pub rows: Vec<PlayerRow>,
@@ -583,7 +597,7 @@ impl ReplayReportModel {
             rows,
             battle_result: normalized.metadata.resolved_battle_result(),
             match_contribution_withheld: MatchContributionWithheld::of_report(normalized),
-            columns: ReplayColumn::ALL.to_vec(),
+            columns: replay_columns_for_scope(rating_scope),
             map: normalized.metadata.map.clone(),
             timestamp: normalized.metadata.timestamp,
             chat: Vec::new(),
@@ -632,6 +646,9 @@ impl ReplayReportModel {
     /// Calculates one shared confidence assessment for each row from benchmark
     /// evidence and replay completeness. It never changes PR or MC.
     pub fn populate_confidence(&mut self, tables: &PersonalRatingTables) {
+        let is_na_clan_battle = self.rows.iter().any(|row| row.rating_scope == RatingScope::Rated(RatedBattle::Clan))
+            && self.rows.iter().find(|row| row.is_self)
+                .is_some_and(|row| crate::clan_battle_data::is_na_realm(row.realm.as_deref()));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
             .ok().map(|duration| duration.as_secs());
         let replay_complete = self.battle_result.is_some();
@@ -639,19 +656,16 @@ impl ReplayReportModel {
 
         for row in &mut self.rows {
             row.confidence = None;
-            if !row.rating_scope.is_rated() { continue; }
+            if !is_na_clan_battle || row.rating_scope != RatingScope::Rated(RatedBattle::Clan) { continue; }
             let Some(ship_id) = row.ship_id else { continue };
             let Some(table) = tables.for_scope(row.rating_scope) else { continue };
             let Some(expected) = table.get_ship_expected(ship_id) else { continue };
 
-            let expected_metrics = [
+            let Some(benchmark_coverage) = benchmark_metric_coverage(
                 expected.average_damage_dealt,
                 expected.average_frags,
                 expected.win_rate,
-            ];
-            let covered = expected_metrics.iter().filter(|value| value.is_finite() && **value >= 0.0).count();
-            let benchmark_coverage = covered as f64 / expected_metrics.len() as f64;
-            if covered == 0 { continue; }
+            ) else { continue; };
 
             let region_matches = table.benchmark_region().and_then(|benchmark_region| {
                 row.realm.as_deref().map(|realm| {
@@ -756,9 +770,10 @@ impl ReplayReportModel {
     /// by account.
     /// Account/ship keys for every human player in this replay, including both teams.
     pub fn local_clan_history_keys(&self) -> Vec<(u64, u64)> {
-        if !self.rows.iter().any(|row| row.rating_scope == RatingScope::Rated(RatedBattle::Clan)) {
-            return Vec::new();
-        }
+        let is_na_clan_battle = self.rows.iter().any(|row| row.rating_scope == RatingScope::Rated(RatedBattle::Clan))
+            && self.rows.iter().find(|row| row.is_self)
+                .is_some_and(|row| crate::clan_battle_data::is_na_realm(row.realm.as_deref()));
+        if !is_na_clan_battle { return Vec::new(); }
         self.rows.iter().filter(|row| !row.is_bot && row.db_id.raw() != 0)
             .filter_map(|row| Some((row.db_id.raw(), row.ship_id?.raw())))
             .collect()
@@ -1587,5 +1602,31 @@ mod tests {
         assert_eq!(model.rows.len(), normalized.players.len());
         let self_row = model.rows.iter().find(|r| r.is_self).expect("self row present");
         assert!(!self_row.ship_species_text.is_empty(), "provider-backed species text should resolve to a real string");
+    }
+}
+
+#[cfg(test)]
+mod clan_battle_confidence_scope_tests {
+    use super::{benchmark_metric_coverage, replay_columns_for_scope};
+    use wows_core::rating_scope::{RatedBattle, RatingScope};
+    use crate::columns::ReplayColumn;
+
+    #[test]
+    fn confidence_column_is_only_in_clan_battle_replay_columns() {
+        assert!(replay_columns_for_scope(RatingScope::Rated(RatedBattle::Clan)).contains(&ReplayColumn::Confidence));
+        assert!(!replay_columns_for_scope(RatingScope::Rated(RatedBattle::Random)).contains(&ReplayColumn::Confidence));
+        assert!(!replay_columns_for_scope(RatingScope::Rated(RatedBattle::Ranked)).contains(&ReplayColumn::Confidence));
+        assert!(!replay_columns_for_scope(RatingScope::Unrated).contains(&ReplayColumn::Confidence));
+    }
+
+    #[test]
+    fn zero_expected_damage_is_not_valid_benchmark_coverage() {
+        assert_eq!(benchmark_metric_coverage(0.0, 1.0, 50.0), None);
+        assert_eq!(benchmark_metric_coverage(f64::NAN, 1.0, 50.0), None);
+    }
+
+    #[test]
+    fn positive_expected_damage_and_zero_other_metrics_are_valid() {
+        assert_eq!(benchmark_metric_coverage(50_000.0, 0.0, 0.0), Some(1.0));
     }
 }

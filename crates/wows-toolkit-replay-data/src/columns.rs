@@ -637,8 +637,10 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
 /// Confidence is a separate assessment of benchmark and match-data quality;
 /// it never modifies either rating formula.
 fn confidence_cell(row: &PlayerRow) -> CellValue {
-    if !row.rating_scope.is_rated() {
-        return CellValue::plain(DASH).with_hover("Confidence does not apply to this battle type.");
+    if row.rating_scope != wowsunpack::rating_scope::RatingScope::Rated(
+        wowsunpack::rating_scope::RatedBattle::Clan,
+    ) {
+        return CellValue::plain(DASH).with_hover("Confidence is only available for Clan Battles.");
     }
     let Some(assessment) = row.confidence.as_ref() else {
         return CellValue::colored("N/A", ColorRole::Muted).with_hover(

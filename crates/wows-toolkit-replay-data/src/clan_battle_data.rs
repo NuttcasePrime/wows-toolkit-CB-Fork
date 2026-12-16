@@ -54,6 +54,18 @@ pub struct ClanBattleContributionBatch {
     pub players: Vec<ShipBattleContribution>,
 }
 
+/// Normalizes replay realm identifiers. The game uses "com" for NA.
+fn normalized_region(realm: Option<&str>) -> Option<String> {
+    let realm = realm?.trim();
+    if realm.is_empty() { return None; }
+    Some(if realm.eq_ignore_ascii_case("com") { "na".to_owned() } else { realm.to_ascii_lowercase() })
+}
+
+/// Whether a replay positively identifies the North American server.
+pub fn is_na_realm(realm: Option<&str>) -> bool {
+    normalized_region(realm).as_deref() == Some("na")
+}
+
 /// Extracts complete, human-player ship results from a Clan Battle report.
 ///
 /// The battle key uses shared arena metadata rather than a replay-file hash:
@@ -67,12 +79,8 @@ pub fn collect_clan_battle(
     }
 
     let self_player = report.players.iter().find(|player| player.is_self)?;
-    let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(|realm| {
-        match realm.to_ascii_lowercase().as_str() {
-            "com" => "na".to_owned(),
-            other => other.to_owned(),
-        }
-    });
+    let region = normalized_region(self_player.realm.as_deref());
+    if region.as_deref() != Some("na") { return None; }
     let timestamp = report.metadata.timestamp.to_string();
     let battle_key = format!(
         "{}:{}:{}",
@@ -108,6 +116,8 @@ pub fn collect_clan_battle(
 /// Persists a complete batch once. A second recording of the same arena is
 /// ignored, so importing both teams' perspectives never doubles its weight.
 pub async fn persist_batch(pool: &SqlitePool, batch: &ClanBattleContributionBatch) -> Result<bool, sqlx::Error> {
+    // Defense in depth: only the NA collector may populate this dataset.
+    if batch.region.as_deref() != Some("na") { return Ok(false); }
     let mut tx = pool.begin().await?;
     let inserted = sqlx::query(
         "INSERT OR IGNORE INTO clan_battle_sample_battle
@@ -173,16 +183,13 @@ pub async fn persist_local_player_history(
     let Some(self_player) = report.players.iter().find(|player| player.is_self) else {
         return Ok(0);
     };
-    let region = self_player.realm.as_deref().filter(|value| !value.trim().is_empty()).map(|realm| {
-        match realm.to_ascii_lowercase().as_str() {
-            "com" => "na".to_owned(),
-            other => other.to_owned(),
-        }
-    });
+    let Some(region) = normalized_region(self_player.realm.as_deref()).filter(|region| region == "na") else {
+        return Ok(0);
+    };
     let timestamp = report.metadata.timestamp.to_string();
     let battle_key = format!(
         "{}:{}:{}",
-        region.as_deref().unwrap_or("unknown"),
+        region,
         timestamp,
         arena_id.raw()
     );
@@ -460,6 +467,19 @@ mod tests {
     use wows_replays::analyzer::battle_controller::BattleResult;
 
     #[test]
+    fn only_a_known_na_realm_is_eligible_for_clan_battle_tracking() {
+        use super::is_na_realm;
+        assert!(is_na_realm(Some("com")));
+        assert!(is_na_realm(Some("COM")));
+        assert!(is_na_realm(Some("na")));
+        assert!(is_na_realm(Some(" NA ")));
+        assert!(!is_na_realm(Some("eu")));
+        assert!(!is_na_realm(Some("asia")));
+        assert!(!is_na_realm(None));
+        assert!(!is_na_realm(Some("  ")));
+    }
+
+    #[test]
     fn each_players_result_is_resolved_from_the_winning_team() {
         let win = BattleResult::Win(0);
         let loss = BattleResult::Loss(1);
@@ -495,6 +515,13 @@ mod tests {
                     outcome: ContributionOutcome::Win,
                 }],
             };
+
+            let mut foreign_region = batch.clone();
+            foreign_region.region = Some("eu".to_owned());
+            assert!(!persist_batch(&pool, &foreign_region).await.unwrap());
+            let mut unknown_region = batch.clone();
+            unknown_region.region = None;
+            assert!(!persist_batch(&pool, &unknown_region).await.unwrap());
 
             assert!(persist_batch(&pool, &batch).await.unwrap());
             let mut other_perspective = batch.clone();
@@ -571,4 +598,35 @@ mod tests {
         });
     }
 
+
+    #[test]
+    fn migration_normalizes_legacy_versions_and_removes_non_na_tracking_rows() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let directory = tempfile::tempdir().unwrap();
+            let pool = wows_toolkit_config::open_db_at(&directory.path().join("migration.sqlite")).await.unwrap();
+            let legacy_version = "Version { major: 15, minor: 4, patch: 0, build: Some(11965230) }";
+            for (battle_key, region) in [("na-legacy", Some("na")), ("eu-legacy", Some("eu")), ("unknown-legacy", None)] {
+                sqlx::query("INSERT INTO clan_battle_sample_battle (battle_key, region, played_at, map, game_mode, game_version) VALUES (?1, ?2, '2026-12-01T00:00:00Z', 'map', 'cvc_domination', ?3)")
+                    .bind(battle_key).bind(region).bind(legacy_version).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO local_clan_battle_player_history (battle_key, account_id, ship_id, region, played_at, game_version) VALUES (?1, ?2, 7, ?3, '2026-12-01T00:00:00Z', ?4)")
+                    .bind(battle_key).bind(match battle_key { "na-legacy" => 42_i64, "eu-legacy" => 43_i64, _ => 44_i64 })
+                    .bind(region).bind(legacy_version).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO clan_battle_sample_ship (battle_key, slot, ship_id, damage, frags, outcome) VALUES (?1, 0, 7, 1000, 1, 'win')")
+                    .bind(battle_key).execute(&pool).await.unwrap();
+            }
+            sqlx::raw_sql(include_str!("../../wows-toolkit-config/migrations/032_na_clan_battle_data_and_versions.sql"))
+                .execute(&pool).await.unwrap();
+            let sample_version: String = sqlx::query_scalar("SELECT game_version FROM clan_battle_sample_battle WHERE battle_key = 'na-legacy'").fetch_one(&pool).await.unwrap();
+            let history_version: String = sqlx::query_scalar("SELECT game_version FROM local_clan_battle_player_history WHERE battle_key = 'na-legacy'").fetch_one(&pool).await.unwrap();
+            assert_eq!(sample_version, "15.4.0");
+            assert_eq!(history_version, "15.4.0");
+            let sample_battles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM clan_battle_sample_battle").fetch_one(&pool).await.unwrap();
+            let sample_ships: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM clan_battle_sample_ship").fetch_one(&pool).await.unwrap();
+            let player_history: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_clan_battle_player_history").fetch_one(&pool).await.unwrap();
+            assert_eq!(sample_battles, 1);
+            assert_eq!(sample_ships, 1);
+            assert_eq!(player_history, 1);
+        });
+    }
 }

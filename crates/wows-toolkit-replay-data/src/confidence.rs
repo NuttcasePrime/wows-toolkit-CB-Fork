@@ -5,7 +5,7 @@
 //! treated as zero. A mode mismatch means the benchmark is inapplicable.
 
 /// Increment when the confidence methodology or weights change.
-pub const CONFIDENCE_MODEL_VERSION: u32 = 1;
+pub const CONFIDENCE_MODEL_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfidenceLabel { Low, Moderate, High }
@@ -96,13 +96,11 @@ impl ConfidenceAssessment {
         // A large sample from the wrong region is still the wrong benchmark.
         // Keep the mismatch visible in the factor breakdown and cap the overall
         // confidence at Low rather than letting sample volume hide it.
-        let score = if input.region_matches == Some(false) {
-            combined_score.min(3.9)
-        } else if input.game_version_matches == Some(false) {
-            combined_score.min(6.9)
-        } else {
-            combined_score
-        };
+        let mut score = combined_score;
+        if input.region_matches == Some(false) { score = score.min(3.9); }
+        if input.game_version_matches == Some(false) { score = score.min(6.9); }
+        // Unknown sample volume cannot support a High confidence claim.
+        if sample_score.is_none() { score = score.min(6.9); }
 
         let label = if score >= 7.0 { ConfidenceLabel::High }
             else if score >= 4.0 { ConfidenceLabel::Moderate }
@@ -199,6 +197,36 @@ mod tests {
         assert!(result.factors.iter().any(|f| f.name == "Region" && !f.known));
         assert!(result.factors.iter().any(|f| f.name == "Recency" && !f.known));
         assert_eq!(result.benchmark_age_days, None);
+    }
+
+    #[test]
+    fn unknown_sample_count_cannot_be_high_confidence() {
+        let mut input = baseline();
+        input.sample_count = None;
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::Moderate);
+        assert!(result.score <= 6.9);
+    }
+
+    #[test]
+    fn all_unknown_benchmark_evidence_stays_below_high() {
+        let mut input = baseline();
+        input.sample_count = None;
+        input.benchmark_age_days = None;
+        input.game_version_matches = None;
+        input.region_matches = None;
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::Moderate);
+        assert!(result.score <= 6.9);
+    }
+
+    #[test]
+    fn a_known_large_sample_can_still_reach_high_confidence() {
+        let mut input = baseline();
+        input.sample_count = Some(100_000);
+        let result = ConfidenceAssessment::calculate(input).unwrap();
+        assert_eq!(result.label, ConfidenceLabel::High);
+        assert!(result.score > 7.0);
     }
 
     #[test]
