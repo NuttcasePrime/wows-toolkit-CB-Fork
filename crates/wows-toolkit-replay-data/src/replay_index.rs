@@ -924,11 +924,15 @@ mod tests {
                     indexed_at: now,
                     mode: IndexWriteMode::Incremental,
                 };
-                store_battle(&pool, battle, None, &stored).await.unwrap();
+                store_battle(&pool, battle, Some(&tables), &stored).await.unwrap();
 
                 assert_eq!(listed_rating(&pool, source, &path).await, None, "{label} replay must not use NA PR values");
                 let repaired = repair_missing_pr(&pool, &tables).await.unwrap();
                 assert_eq!(repaired, 0, "{label} replay must not be repaired against NA expected values");
+                let mc_version: Option<i64> = sqlx::query_scalar(
+                    "SELECT mc_version FROM indexed_vehicle WHERE arena_id = 1 AND account_id = 1",
+                ).fetch_one(&pool).await.unwrap();
+                assert!(mc_version.is_some(), "{label} replay should be marked evaluated, without storing NA MC");
                 assert_eq!(listed_match_contribution(&pool, source, &path).await, None, "{label} replay must not use NA MC values");
                 let history_rows: i64 = sqlx::query_scalar(
                     "SELECT COUNT(*) FROM local_clan_battle_player_history",

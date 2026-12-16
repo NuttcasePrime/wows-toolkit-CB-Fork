@@ -403,6 +403,9 @@ impl NormalizedBattleReport {
     pub fn populate_personal_ratings_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) {
         let scope = self.metadata.rating_scope();
         if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
+            for player in &mut self.players {
+                player.personal_rating = None;
+            }
             return;
         }
         let Some(table) = tables.for_scope(scope) else { return };
@@ -419,7 +422,14 @@ impl NormalizedBattleReport {
     pub fn populate_match_contribution_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) -> bool {
         let scope = self.metadata.rating_scope();
         if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
-            return false;
+            // This battle was evaluated and is intentionally ineligible for
+            // the NA benchmark. Stamp the revision so indexing does not
+            // reparse it forever while leaving every player's MC absent.
+            for player in &mut self.players {
+                player.match_contribution = None;
+            }
+            self.match_contribution_version = Some(MatchContributionVersion::CURRENT);
+            return true;
         }
         let Some(table) = tables.for_scope(scope).filter(|table| table.is_loaded()) else {
             return false;

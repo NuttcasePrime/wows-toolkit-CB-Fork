@@ -630,8 +630,11 @@ impl ReplayReportModel {
         let is_win = matches!(self.battle_result, Some(BattleResult::Win(_)));
 
         for row in &mut self.rows {
-            if (row.rating_scope == RatingScope::Rated(RatedBattle::Clan) && !is_na_clan_battle)
-                || row.personal_rating.is_some() || !row.rating_scope.is_rated() {
+            if row.rating_scope == RatingScope::Rated(RatedBattle::Clan) && !is_na_clan_battle {
+                row.personal_rating = None;
+                continue;
+            }
+            if row.personal_rating.is_some() || !row.rating_scope.is_rated() {
                 continue;
             }
             let Some(pr_data) = tables.for_scope(row.rating_scope) else { continue };
