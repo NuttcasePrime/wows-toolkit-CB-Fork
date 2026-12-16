@@ -1064,6 +1064,9 @@ mod tests {
         let mut battle = rated_battle();
         battle.normalized.metadata.game_type = game_type.to_owned();
         battle.normalized.metadata.match_group = match_group.to_owned();
+        if battle.normalized.metadata.rating_scope() == RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            battle.normalized.players.iter_mut().find(|player| player.is_self).unwrap().realm = Some("com".to_owned());
+        }
         battle
     }
 

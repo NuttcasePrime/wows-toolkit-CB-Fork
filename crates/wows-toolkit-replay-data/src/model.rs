@@ -1476,6 +1476,9 @@ mod tests {
         let mut normalized = test_support::fixture_normalized_battle_report();
         normalized.metadata.game_type = game_type.to_string();
         normalized.metadata.match_group = match_group.to_string();
+        if game_type == "ClanBattle" {
+            normalized.players.iter_mut().find(|player| player.is_self).unwrap().realm = Some("com".to_owned());
+        }
         let self_ship_id = GameParamId::from(3_374_266_064u64);
         let mut model = ReplayReportModel::build(
             &normalized,
@@ -1515,7 +1518,7 @@ mod tests {
         let tables = PersonalRatingTables {
             random: None,
             ranked: None,
-            clan: Some(fixture_personal_rating_data()),
+            clan: Some(test_support::fixture_personal_rating_data()),
         };
         model.populate_personal_ratings(&tables);
         assert!(model.rows.iter().all(|row| row.personal_rating.is_none()));
