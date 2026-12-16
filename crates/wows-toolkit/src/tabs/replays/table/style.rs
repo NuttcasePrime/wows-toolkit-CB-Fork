@@ -175,5 +175,20 @@ pub const CSS: &str = css!(
     .lui-grid__row:hover .wt-pt-actions, .wt-pt-actions[data-open] { visibility: visible; }
     .wt-pt-heading { display: flex; flex-direction: row; align-items: center; gap: 4px; white-space: nowrap; }
     .wt-pt-heading__ship { color: var(--lui-color-text-dim); }
-    .wt-pt-item-icon { display: flex; flex: none; }"
+    .wt-pt-item-icon { display: flex; flex: none; }
+    .wt-pt-history {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin-top: 4px;
+        padding-top: 4px;
+        border-top: 1px solid var(--lui-color-border);
+    }
+    .wt-pt-history-heading { font-weight: 700; }
+    .wt-pt-history-line { display: flex; flex-direction: row; flex-wrap: wrap; gap: 5px; white-space: normal; }
+    .wt-pt-history-label { color: var(--wt-color-text-dim); }
+    .wt-pt-history-up { color: var(--wt-color-win); }
+    .wt-pt-history-down { color: var(--wt-color-loss); }
+    .wt-pt-history-even { color: var(--wt-color-warn); }
+    .wt-pt-history-muted { color: var(--wt-color-text-dim); }"
 );

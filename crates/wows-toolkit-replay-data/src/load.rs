@@ -68,7 +68,7 @@ use wows_replays::packet2::Parser;
 use wows_replays::types::ArenaId;
 use wows_replays::types::GameParamId;
 use wows_toolkit_services::supervision::PanicReport;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::replay_export::Match as ExportedMatch;
 use wows_toolkit_viewmodel::stats::PerGameStat;
 use wows_toolkit_viewmodel::upload::Shareable;
@@ -1248,6 +1248,8 @@ pub struct ParsedReplay {
     /// This battle as the Stats tab records it. `None` when the replay names
     /// no recording player.
     pub session_stat: Option<PerGameStat>,
+    /// Privacy-preserving Clan Battles sample extracted from this replay, when eligible.
+    pub clan_battle_contribution: Option<crate::clan_battle_data::ClanBattleContributionBatch>,
     /// What an export of this battle is called, without its extension: ship,
     /// map, scenario, mode and time.
     /// Kept from the parse because it needs the build's own translations.
@@ -1308,7 +1310,7 @@ fn pretty_json_or_raw(raw: &str) -> String {
 pub fn parse_replay(
     path: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
 ) -> Result<ParsedReplay, ReplayLoadError> {
     parse_replay_with_alts(path, &[], game_data, personal_rating)
 }
@@ -1330,7 +1332,7 @@ pub fn parse_replay_with_alts(
     path: &Path,
     alts: &[PathBuf],
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
 ) -> Result<ParsedReplay, ReplayLoadError> {
     #[cfg(any(test, feature = "test-support"))]
     crate::parse_count::note(path);
@@ -1352,7 +1354,7 @@ fn read_replay_with_alts(
     path: &Path,
     alts: &[PathBuf],
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
 ) -> Result<ParsedReplay, ReplayLoadError> {
     let replay_file = ReplayFile::from_file(path).map_err(|report| {
         let is_io = matches!(report.current_context(), ParseError::Io(_));
@@ -1406,11 +1408,9 @@ fn read_replay_with_alts(
     // Rated before anything reads it, so the table, the badge and the export
     // all carry the same numbers.
     if let Some(table) = personal_rating {
-        normalized.populate_personal_ratings(table);
+        normalized.populate_personal_ratings_with_tables(table);
         // An unloaded table rates nobody, and its revision would mark the rows rated.
-        if table.is_loaded() {
-            normalized.populate_match_contribution(table);
-        }
+        normalized.populate_match_contribution_with_tables(table);
     }
     let model = ReplayReportModel::from_normalized(
         &normalized,
@@ -1477,6 +1477,12 @@ fn read_replay_with_alts(
             .map(|param| param.id())
     });
 
+    let clan_battle_contribution = if matches!(constants_fit, wows_toolkit_viewmodel::index_rows::ConstantsFit::Matched) {
+        crate::clan_battle_data::collect_clan_battle(report.arena_id(), &normalized)
+    } else {
+        None
+    };
+
     let indexable = IndexableBattle {
         arena_id: report.arena_id(),
         game_mode_id: report.game_mode_id().known().map(|mode| mode.id()),
@@ -1493,6 +1499,7 @@ fn read_replay_with_alts(
         model,
         indexable,
         session_stat,
+        clan_battle_contribution,
         export_stem,
         shareable,
         export,
@@ -1895,7 +1902,7 @@ dumped_at = "2026-01-01T00:00:00Z"
 
         // The real cached expected-values table when there is one, so this
         // also exercises the rating path end to end against real data.
-        let personal_rating = wows_toolkit_viewmodel::personal_rating::load_cached().ok();
+        let personal_rating = Some(wows_toolkit_viewmodel::personal_rating::load_mode_tables_cached());
         let parsed = parse_replay(Path::new(&replay_path), &game_data, personal_rating.as_ref())
             .expect("failed to parse the replay");
         let model = &parsed.model;
@@ -1930,7 +1937,7 @@ dumped_at = "2026-01-01T00:00:00Z"
                     row.actual_damage.is_some()
                         && row
                             .ship_id
-                            .and_then(|ship_id| personal_rating.get_ship_expected(ship_id))
+                            .and_then(|ship_id| personal_rating.random().and_then(|table| table.get_ship_expected(ship_id)))
                             .is_some_and(|expected| expected.average_damage_dealt != 0.0)
                 })
                 .count();

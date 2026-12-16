@@ -1367,6 +1367,12 @@ async fn mc_from_another_revision_makes_a_record_stale_only_for_a_pass_that_can_
     let source = query::ensure_default_source(&pool, root, now).await.unwrap();
     store_rated_replay(&pool, source, 100, RATED_PATH, Some(RATED)).await;
     store_rated_replay(&pool, source, 200, UNRATED_PATH, None).await;
+    // This fixture must actually be an unrated battle: sample_match defaults
+    // to RandomBattle, where missing MC must remain stale for a later table.
+    sqlx::query("UPDATE indexed_match SET game_type = 'CoopBattle', match_group = 'coop' WHERE arena_id = 200")
+        .execute(&pool)
+        .await
+        .unwrap();
     store_rated_replay(&pool, source, 300, ELSEWHERE_PATH, Some(RATED)).await;
     let bot = IndexedVehicleRow { account_id: AccountId::from(0), mc: None, mc_version: None, ..sample_vehicle(100) };
     query::upsert_vehicles(&pool, &[bot]).await.unwrap();

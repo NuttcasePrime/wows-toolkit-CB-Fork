@@ -41,6 +41,7 @@ use wowsunpack::game_params::types::Species;
 use wowsunpack::game_types::BattleType;
 use wowsunpack::game_types::DamageStatCategory;
 use wowsunpack::game_types::FinishType;
+use wowsunpack::rating_scope::RatedBattle;
 use wowsunpack::rating_scope::RatingScope;
 use wowsunpack::recognized::Recognized;
 
@@ -345,6 +346,18 @@ impl NormalizedPlayer {
 }
 
 impl NormalizedBattleReport {
+    /// The NA Clan Battle table is valid only when the replay positively
+    /// identifies its recording player as belonging to the NA realm.
+    fn is_na_clan_battle(&self) -> bool {
+        self.metadata.rating_scope() == RatingScope::Rated(RatedBattle::Clan)
+            && self.players.iter().find(|player| player.is_self)
+                .and_then(|player| player.realm.as_deref())
+                .is_some_and(|realm| {
+                    let realm = realm.trim();
+                    realm.eq_ignore_ascii_case("com") || realm.eq_ignore_ascii_case("na")
+                })
+    }
+
     /// Rates every player against `table`, from this battle alone. An
     /// unrated battle is left without ratings.
     ///
@@ -354,7 +367,7 @@ impl NormalizedBattleReport {
     /// alone: a rating computed from an unknown damage would be a real number
     /// standing for nothing.
     pub fn populate_personal_ratings(&mut self, table: &crate::personal_rating::PersonalRatingData) {
-        if !self.metadata.rating_scope().is_rated() {
+        if !self.metadata.rating_scope().is_random() {
             return;
         }
 
@@ -378,17 +391,65 @@ impl NormalizedBattleReport {
     /// rating already present. Unlike PR, MC is recomputed whenever asked:
     /// a stored MC from an older formula is meant to be replaced.
     ///
-    /// Only Random and Ranked battles are rated: the expected values come from
-    /// Random battles, and other battle types change the opponents, the ships
-    /// or the objective.
+    /// The currently available WoWS Numbers table contains Random expectations,
+    /// so only Random battles are rated until a table for another mode is loaded.
     ///
     /// A recording that did not reach the battle's end rates nobody. Its
     /// player left early and was sent nothing after that, so two recordings
     /// of one battle would rate the same player differently. The version is
     /// still stamped: the replay was rated, and no later pass can do better.
+    /// Mode-aware PR population. The replay's own scope selects exactly one table;
+    /// absent mode data deliberately produces no rating rather than falling back.
+    pub fn populate_personal_ratings_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) {
+        let scope = self.metadata.rating_scope();
+        if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
+            for player in &mut self.players {
+                player.personal_rating = None;
+            }
+            return;
+        }
+        let Some(table) = tables.for_scope(scope) else { return };
+        let is_win = matches!(self.metadata.resolved_battle_result(), Some(BattleResult::Win(_)));
+        for player in &mut self.players {
+            if player.personal_rating.is_some() { continue; }
+            let Some(damage) = player.server_results.as_ref().and_then(|results| results.damage) else { continue };
+            let frags = player.server_results.as_ref().and_then(|results| results.kills).unwrap_or(0);
+            player.personal_rating = crate::personal_rating::rate_single_battle(table, player.ship_id, damage, frags, is_win);
+        }
+    }
+
+    /// Mode-aware MC population. No other mode's expected values can be used.
+    pub fn populate_match_contribution_with_tables(&mut self, tables: &crate::personal_rating::PersonalRatingTables) -> bool {
+        let scope = self.metadata.rating_scope();
+        if scope == RatingScope::Rated(RatedBattle::Clan) && !self.is_na_clan_battle() {
+            // This battle was evaluated and is intentionally ineligible for
+            // the NA benchmark. Stamp the revision so indexing does not
+            // reparse it forever while leaving every player's MC absent.
+            for player in &mut self.players {
+                player.match_contribution = None;
+            }
+            self.match_contribution_version = Some(MatchContributionVersion::CURRENT);
+            return true;
+        }
+        let Some(table) = tables.for_scope(scope).filter(|table| table.is_loaded()) else {
+            return false;
+        };
+        let saw_battle_end = self.metadata.battle_result.is_some();
+        let ratings = if saw_battle_end {
+            rate_battle(&self.players, table, &self.torpedo_detections, self.critical_bursts.as_ref())
+        } else {
+            vec![None; self.players.len()]
+        };
+        for (player, rating) in self.players.iter_mut().zip(ratings) {
+            player.match_contribution = rating;
+        }
+        self.match_contribution_version = Some(MatchContributionVersion::CURRENT);
+        true
+    }
+
     pub fn populate_match_contribution(&mut self, table: &crate::personal_rating::PersonalRatingData) {
         let saw_battle_end = self.metadata.battle_result.is_some();
-        let ratings = if saw_battle_end && self.metadata.rating_scope().is_rated() {
+        let ratings = if saw_battle_end && self.metadata.rating_scope().is_random() {
             rate_battle(&self.players, table, &self.torpedo_detections, self.critical_bursts.as_ref())
         } else {
             vec![None; self.players.len()]

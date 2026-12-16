@@ -10,6 +10,7 @@ use wows_toolkit_viewmodel::breakdown;
 use wows_toolkit_viewmodel::replay_sort::SortColumn;
 use wt_translations::t;
 
+use crate::confidence::ConfidenceLabel;
 use crate::model::PlayerRow;
 
 /// All displayable columns in the replay player list, in declaration order.
@@ -23,6 +24,7 @@ pub enum ReplayColumn {
     Skills,
     PersonalRating,
     MatchContribution,
+    Confidence,
     BaseXp,
     RawXp,
     Kills,
@@ -38,12 +40,13 @@ pub enum ReplayColumn {
 }
 
 impl ReplayColumn {
-    pub const ALL: [ReplayColumn; 17] = [
+    pub const ALL: [ReplayColumn; 18] = [
         ReplayColumn::Name,
         ReplayColumn::ShipName,
         ReplayColumn::Skills,
         ReplayColumn::PersonalRating,
         ReplayColumn::MatchContribution,
+        ReplayColumn::Confidence,
         ReplayColumn::BaseXp,
         ReplayColumn::RawXp,
         ReplayColumn::Kills,
@@ -95,6 +98,7 @@ impl ReplayColumn {
             ReplayColumn::Skills => "skills",
             ReplayColumn::PersonalRating => "personal_rating",
             ReplayColumn::MatchContribution => "match_contribution",
+            ReplayColumn::Confidence => "confidence",
             ReplayColumn::BaseXp => "base_xp",
             ReplayColumn::RawXp => "raw_xp",
             ReplayColumn::Kills => "kills",
@@ -122,6 +126,7 @@ impl ReplayColumn {
             ReplayColumn::Skills => "ui-replay-column-skills",
             ReplayColumn::PersonalRating => "ui-replay-column-personal_rating",
             ReplayColumn::MatchContribution => "ui-replay-column-match_contribution",
+            ReplayColumn::Confidence => "ui-replay-column-confidence",
             ReplayColumn::BaseXp => "stat-base_xp",
             ReplayColumn::RawXp => "stat-raw_xp",
             ReplayColumn::Kills => "ui-replay-column-kills",
@@ -155,7 +160,7 @@ impl ReplayColumn {
     /// with plain headers: Skills and Time Lived.
     pub const fn sort_column(self) -> Option<SortColumn> {
         match self {
-            ReplayColumn::Skills | ReplayColumn::TimeLived => None,
+            ReplayColumn::Skills | ReplayColumn::TimeLived | ReplayColumn::Confidence => None,
             ReplayColumn::Name => Some(SortColumn::Name),
             ReplayColumn::ShipName => Some(SortColumn::ShipName),
             ReplayColumn::PersonalRating => Some(SortColumn::PersonalRating),
@@ -380,6 +385,8 @@ pub struct StoredArrangement {
 /// layer (Milestone 2's palette resolver). Never an actual RGBA/HSLA value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColorRole {
+    /// Muted neutral text for an applicable value that is unavailable.
+    Muted,
     /// Team/division-relative player color for stat cells and (via
     /// `PlayerColorKind::Abuser`) the name cell.
     Player(PlayerColorKind),
@@ -388,6 +395,7 @@ pub enum ColorRole {
     /// A rating band's canonical hue, for the chip background behind
     /// [`ColorRole::PrTier`] text.
     PrTierTint(PersonalRatingCategory),
+    Confidence(ConfidenceLabel),
     /// Captain-points tier tint.
     CaptainPoints(CaptainPointsTier),
     /// Battle-outcome coloring (win/loss/draw), for the per-replay header.
@@ -537,15 +545,18 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
         // The band name only: the breakdown is built by the app's own
         // hover when it opens, and is withheld for a row hiding its stats.
         ReplayColumn::PersonalRating => match row.personal_rating.as_ref() {
-            Some(pr) => CellValue::colored(format!("{:.0}", pr.pr), ColorRole::PrTier(pr.category))
+            Some(pr) if pr.pr.is_finite() => CellValue::colored(format!("{:.0}", pr.pr), ColorRole::PrTier(pr.category))
                 .with_hover(pr.category.name()),
+            Some(_) => CellValue::colored("N/A", ColorRole::Muted).with_hover("Personal Rating is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
         ReplayColumn::MatchContribution => match row.match_contribution.as_ref() {
-            Some(mc) => CellValue::colored(format!("{:.0}", mc.mc), ColorRole::PrTier(mc.category))
+            Some(mc) if mc.mc.is_finite() => CellValue::colored(format!("{:.0}", mc.mc), ColorRole::PrTier(mc.category))
                 .with_hover(mc.category.name()),
+            Some(_) => CellValue::colored("N/A", ColorRole::Muted).with_hover("Match Contribution is unavailable because its result is non-finite."),
             None => CellValue::plain(DASH),
         },
+        ReplayColumn::Confidence => confidence_cell(row),
         ReplayColumn::BaseXp => match row.base_xp_text.as_ref() {
             Some(text) => CellValue::plain(text.clone()),
             None => CellValue::plain(DASH),
@@ -621,6 +632,53 @@ pub fn cell_value(row: &PlayerRow, col: ReplayColumn, debug: bool) -> CellValue 
             None => CellValue::plain(DASH),
         },
     }
+}
+
+/// Confidence is a separate assessment of benchmark and match-data quality;
+/// it never modifies either rating formula.
+fn confidence_cell(row: &PlayerRow) -> CellValue {
+    if row.rating_scope != wowsunpack::rating_scope::RatingScope::Rated(
+        wowsunpack::rating_scope::RatedBattle::Clan,
+    ) {
+        return CellValue::plain(DASH).with_hover("Confidence is only available for Clan Battles.");
+    }
+    let Some(assessment) = row.confidence.as_ref() else {
+        return CellValue::colored("N/A", ColorRole::Muted).with_hover(
+            "Confidence is unavailable because this replay is not an eligible NA Clan Battle or no applicable benchmark exists for this ship.",
+        );
+    };
+
+    let context_value = |value: Option<&str>| value.unwrap_or("Unknown");
+    let sample_count = assessment.sample_count.map(|count| count.to_string()).unwrap_or_else(|| "Unknown".to_owned());
+    let benchmark_age = assessment.benchmark_age_days
+        .map(|days| format!("{days:.0} days"))
+        .unwrap_or_else(|| "Unknown".to_owned());
+    let factor_text = |factor: &crate::confidence::ConfidenceFactor| {
+        let value = if factor.known { format!("{:.1}/10", factor.score) } else { "Unknown".to_owned() };
+        format!("{} {} ({}%)", factor.name, value, factor.weight * 100.0)
+    };
+    let factors: Vec<String> = assessment.factors.iter().map(factor_text).collect();
+    let benchmark_factors = factors.iter().take(6).cloned().collect::<Vec<_>>().join(" · ");
+    let match_factors = factors.iter().skip(6).cloned().collect::<Vec<_>>().join(" · ");
+    let hover = format!(
+        "Confidence: {:.1}/10 ({}) · Model v{}\nBenchmark quality: {:.1}/10 · Match data quality: {:.1}/10\nThis is a reproducible confidence index, not a probability.\nBenchmark: {} · {} · {}\nVersion: {} · Season: {}\nSamples: {} · Age: {}\nBenchmark factors: {}\nMatch factors: {}",
+        assessment.score,
+        assessment.label.name(),
+        crate::confidence::CONFIDENCE_MODEL_VERSION,
+        assessment.benchmark_score,
+        assessment.match_quality_score,
+        context_value(assessment.benchmark_source.as_deref()),
+        context_value(assessment.benchmark_mode.as_deref()),
+        context_value(assessment.benchmark_region.as_deref()),
+        context_value(assessment.benchmark_game_version.as_deref()),
+        context_value(assessment.benchmark_season.as_deref()),
+        sample_count,
+        benchmark_age,
+        benchmark_factors,
+        match_factors,
+    );
+    CellValue::colored(format!("{:.1}", assessment.score), ColorRole::Confidence(assessment.label))
+        .with_hover(hover)
 }
 
 /// One row's cells in `columns`, tab separated, which is what a spreadsheet
@@ -728,6 +786,8 @@ mod tests {
         assert_eq!(columns.first(), Some(&ReplayColumn::Name));
         assert!(columns.contains(&ReplayColumn::Name));
         assert!(columns.contains(&ReplayColumn::PersonalRating));
+        assert!(columns.contains(&ReplayColumn::MatchContribution));
+        assert!(columns.contains(&ReplayColumn::Confidence));
     }
 
     #[test]
@@ -869,6 +929,42 @@ mod tests {
     }
 
     #[test]
+    fn confidence_is_na_without_a_calculated_rating() {
+        let row = base_row(1, Relation::new(0), true);
+        let cell = cell_value(&row, ReplayColumn::Confidence, false);
+        assert_eq!(cell.text, "N/A");
+        assert_eq!(cell.color, Some(ColorRole::Muted));
+    }
+
+    #[test]
+    fn confidence_is_separate_from_the_pr_tier_color() {
+        let confidence = crate::confidence::ConfidenceAssessment::calculate(crate::confidence::ConfidenceInputs {
+            sample_count: Some(100),
+            benchmark_age_days: Some(10.0),
+            game_version_matches: Some(true),
+            region_matches: Some(true),
+            mode_matches: true,
+            benchmark_metric_coverage: 1.0,
+            replay_complete: true,
+            match_metric_coverage: 1.0,
+            benchmark_source: Some("fixture".to_owned()),
+            benchmark_mode: Some("Random".to_owned()),
+            benchmark_region: Some("NA".to_owned()),
+            benchmark_game_version: None,
+            benchmark_season: None,
+        }).unwrap();
+        let row = PlayerRow {
+            personal_rating: Some(PersonalRatingResult::new(1600.0)),
+            confidence: Some(confidence),
+            ..base_row(1, Relation::new(0), true)
+        };
+        let cell = cell_value(&row, ReplayColumn::Confidence, false);
+        assert!(cell.text.parse::<f64>().is_ok());
+        assert!(matches!(cell.color, Some(ColorRole::Confidence(_))));
+        assert!(cell.hover.as_deref().unwrap_or_default().contains("not a probability"));
+    }
+
+    #[test]
     fn cell_value_personal_rating_missing_is_a_dash() {
         let row = base_row(1, Relation::new(0), true);
         let cell = cell_value(&row, ReplayColumn::PersonalRating, false);
@@ -905,6 +1001,7 @@ mod tests {
                 scrolling: vec![
                     ReplayColumn::PersonalRating,
                     ReplayColumn::MatchContribution,
+                    ReplayColumn::Confidence,
                     ReplayColumn::Kills,
                     ReplayColumn::ObservedDamage,
                     ReplayColumn::ActualDamage,

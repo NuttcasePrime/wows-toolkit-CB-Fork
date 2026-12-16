@@ -15,6 +15,7 @@ use wows_replay_insights::battle_report::NormalizedBattleReport;
 use wows_replay_insights::battle_report::NormalizedPlayer;
 use wows_replay_insights::match_contribution::MatchContributionVersion;
 use wows_replay_insights::personal_rating::PersonalRatingData;
+use wows_replay_insights::personal_rating::PersonalRatingTables;
 use wows_replay_insights::personal_rating::rate_single_battle;
 use wows_replays::analyzer::battle_controller::BattleResult;
 use wows_replays::types::ArenaId;
@@ -356,11 +357,14 @@ pub fn single_battle_pr(pr_data: &PersonalRatingData, inputs: &PrInputs) -> Opti
     rate_single_battle(pr_data, inputs.ship_id, inputs.damage, inputs.kills, inputs.is_win).map(|result| result.pr)
 }
 
-/// The ratings `pr_data` gives the rows in `gaps`. A gap whose ship the table
-/// does not rate is left out, so its row stays NULL.
-pub fn pr_repairs(gaps: &[PrGap], pr_data: &PersonalRatingData) -> Vec<PrRepair> {
+/// Rates each gap against the table for its own battle mode. Missing mode
+/// tables and ships remain NULL; no cross-mode fallback is permitted.
+pub fn pr_repairs(gaps: &[PrGap], tables: &PersonalRatingTables) -> Vec<PrRepair> {
     gaps.iter()
-        .filter_map(|gap| single_battle_pr(pr_data, &gap.inputs).map(|pr| PrRepair { target: gap.target, pr }))
+        .filter_map(|gap| {
+            let table = tables.for_scope(gap.rating_scope)?;
+            single_battle_pr(table, &gap.inputs).map(|pr| PrRepair { target: gap.target, pr })
+        })
         .collect()
 }
 

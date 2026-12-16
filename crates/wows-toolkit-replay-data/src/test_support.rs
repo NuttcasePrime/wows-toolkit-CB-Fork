@@ -21,6 +21,7 @@ use wowsunpack::rating_scope::RatedBattle;
 use wowsunpack::rating_scope::RatingScope;
 
 use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 
 use crate::fire_chance::FireChance;
 use crate::fire_chance::FireChanceNames;
@@ -107,11 +108,13 @@ pub fn base_row(db_id: i64, relation: Relation, is_self: bool) -> PlayerRow {
         connection: None,
         twitch_candidates: Vec::new(),
         twitch_history: None,
+        local_clan_history: None,
         fire_chance: None,
         is_test_ship: false,
         manual_stat_hide_toggle: false,
         display_name: format!("Player{db_id}"),
         clan_tag: None,
+        realm: None,
         clan_color_rgb: Some(0),
         division_label: None,
         is_self_division_mate: false,
@@ -175,6 +178,7 @@ pub fn base_row(db_id: i64, relation: Relation, is_self: bool) -> PlayerRow {
         personal_rating: None,
         rating_scope: RatingScope::Rated(RatedBattle::Random),
         match_contribution: None,
+        confidence: None,
         ship_config_url: None,
         short_ship_config_url: None,
         shiptool_url: None,
@@ -346,6 +350,14 @@ pub fn fixture_personal_rating_data() -> PersonalRatingData {
     let mut table = PersonalRatingData::new();
     table.load_from_bytes(json.as_bytes()).expect("the fixture is valid JSON");
     table
+}
+
+/// Mode-specific form of the shared one-ship fixture.
+pub fn fixture_personal_rating_tables() -> PersonalRatingTables {
+    let random = fixture_personal_rating_data();
+    let ranked = fixture_personal_rating_data();
+    let clan = fixture_personal_rating_data();
+    PersonalRatingTables { random: Some(random), ranked: Some(ranked), clan: Some(clan) }
 }
 
 /// The only ship `fixture_personal_rating_data` carries expected values for.

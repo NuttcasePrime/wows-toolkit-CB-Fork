@@ -21,7 +21,7 @@ use wows_toolkit_services::supervision::watchdog::Watchdog;
 use wows_toolkit_services::supervision::watchdog::WatchdogError;
 use wows_toolkit_services::supervision::watchdog::WorkerName;
 use wows_toolkit_services::supervision::watchdog::WorkerSpec;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 
 use crate::error::ReplayLoadError;
 use crate::load::GameDataCache;
@@ -33,7 +33,7 @@ pub struct LoadRequest {
     pub path: PathBuf,
     pub alts: Vec<PathBuf>,
     pub game_data: GameDataCache,
-    pub personal_rating: Option<Arc<PersonalRatingData>>,
+    pub personal_rating: Option<Arc<PersonalRatingTables>>,
 }
 
 /// Whether the reader waits on a read.

@@ -41,7 +41,7 @@ use wowsunpack::game_params::types::Experience;
 use wowsunpack::rating_scope::RatingScope;
 
 use crate::personal_rating::PersonalRatingCategory;
-use crate::personal_rating::PersonalRatingData;
+use crate::personal_rating::PersonalRatingTables;
 use crate::personal_rating::PersonalRatingResult;
 use crate::personal_rating::ShipBattleStats;
 use crate::stats::chart::ChartableStat;
@@ -108,7 +108,7 @@ pub fn match_group_display_name(match_group: &str) -> &str {
         "pvp" => "Random",
         "ranked" => "Ranked",
         "cooperative" => "Co-op",
-        "clan" => "Clan Battle",
+        "clan" => "Clan Battles",
         "brawl" => "Brawl",
         "event" => "Event",
         "pve" => "PvE",
@@ -255,11 +255,8 @@ impl PerGameStat {
     /// `None` without a table, rather than zero, so a chart or a badge shows
     /// nothing instead of a rating the data cannot support; and `None` for a
     /// battle kind the rating does not apply to.
-    pub fn personal_rating(&self, table: Option<&PersonalRatingData>) -> Option<f64> {
-        let table = table?;
-        if !self.rating_scope().is_rated() {
-            return None;
-        }
+    pub fn personal_rating(&self, tables: Option<&PersonalRatingTables>) -> Option<f64> {
+        let table = tables?.for_scope(self.rating_scope())?;
 
         let stats = ShipBattleStats {
             ship_id: self.ship_id,
@@ -777,8 +774,10 @@ pub struct PerformanceInfo {
     /// `sort_key` of the most recent game, so the column sorts chronologically.
     last_played: String,
 
-    /// The Random and Ranked games alone, which the rating is scored on.
-    rated: RatedTotals,
+    /// The rated games, kept separately by mode so each uses its own expected values.
+    rated_random: RatedTotals,
+    rated_ranked: RatedTotals,
+    rated_clan: RatedTotals,
 
     /// Each statistic's mean over the games that recorded it, by [`ChartableStat::index`].
     means: [Mean; ChartableStat::ALL.len()],
@@ -794,10 +793,16 @@ impl PerformanceInfo {
             }
 
             info.records.add(game);
-            if game.rating_scope().is_rated() {
-                info.rated.battles += 1;
-                info.rated.damage += game.damage;
-                info.rated.frags += game.frags;
+            let rated = match game.rating_scope() {
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random) => Some(&mut info.rated_random),
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked) => Some(&mut info.rated_ranked),
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan) => Some(&mut info.rated_clan),
+                RatingScope::Unrated => None,
+            };
+            if let Some(rated) = rated {
+                rated.battles += 1;
+                rated.damage += game.damage;
+                rated.frags += game.frags;
             }
 
             for stat in ChartableStat::ALL {
@@ -854,7 +859,7 @@ impl PerformanceInfo {
         &self.last_played
     }
 
-    /// Wins over the Random and Ranked battles that reached a result. `None`
+    /// Wins over the Random and Ranked battles that reached a result; Clan Battles remain separate for this record. `None`
     /// with none, rather than zero, which a ship played only in other modes
     /// would otherwise be sorted and coloured by.
     pub fn rated_win_rate(&self) -> Option<f64> {
@@ -864,7 +869,7 @@ impl PerformanceInfo {
     /// Whether any game in view is one a rating applies to, whether or not
     /// it reached a result.
     pub fn is_rated(&self) -> bool {
-        self.rated.battles > 0
+        self.rated_random.battles + self.rated_ranked.battles + self.rated_clan.battles > 0
     }
 
     pub fn total_frags(&self) -> i64 {
@@ -953,20 +958,31 @@ impl PerformanceInfo {
     /// `None` when the ship is unknown, which is what a zero-game aggregate
     /// carries, when it has no rated game, or when the table has no expected
     /// values for it.
-    pub fn personal_rating(&self, table: &PersonalRatingData) -> Option<PersonalRatingResult> {
+    pub fn personal_rating(&self, tables: &PersonalRatingTables) -> Option<PersonalRatingResult> {
         let ship_id = self.ship_id?;
-        if self.rated.battles == 0 {
-            return None;
+        let modes = [
+            (RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random), &self.rated_random),
+            (RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked), &self.rated_ranked),
+            (RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan), &self.rated_clan),
+        ];
+        let mut weighted = 0.0;
+        let mut battles = 0u32;
+        for (scope, totals) in modes {
+            if totals.battles == 0 { continue; }
+            let Some(table) = tables.for_scope(scope) else { continue };
+            let wins = match scope {
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random) => self.records.random.wins,
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked) => self.records.ranked.wins,
+                RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan) => self.records.clan.wins,
+                RatingScope::Unrated => 0,
+            };
+            let stats = ShipBattleStats { ship_id, battles: totals.battles, damage: totals.damage, wins: wins as u32, frags: totals.frags };
+            if let Some(result) = table.calculate_pr(&[stats]) {
+                weighted += result.pr * f64::from(totals.battles);
+                battles += totals.battles;
+            }
         }
-
-        let stats = ShipBattleStats {
-            ship_id,
-            battles: self.rated.battles,
-            damage: self.rated.damage,
-            wins: self.records.rated().wins as u32,
-            frags: self.rated.frags,
-        };
-        table.calculate_pr(&[stats])
+        (battles > 0).then(|| PersonalRatingResult::new(weighted / f64::from(battles)))
     }
 
     /// `stat`'s mean over the games in view that recorded it: a count or figure averaged per
@@ -1014,27 +1030,35 @@ impl Mean {
 /// a pooled average. `None` without a table or a rated game.
 pub fn session_personal_rating(
     games: &[&PerGameStat],
-    table: Option<&PersonalRatingData>,
+    tables: Option<&PersonalRatingTables>,
 ) -> Option<PersonalRatingResult> {
-    let table = table?;
-
-    let mut per_ship: std::collections::HashMap<GameParamId, ShipBattleStats> = std::collections::HashMap::new();
-    for game in games.iter().filter(|game| game.rating_scope().is_rated()) {
-        let entry = per_ship.entry(game.ship_id).or_insert(ShipBattleStats {
-            ship_id: game.ship_id,
-            battles: 0,
-            damage: 0,
-            wins: 0,
-            frags: 0,
-        });
-        entry.battles += 1;
-        entry.damage += game.damage;
-        entry.wins += u32::from(game.is_win);
-        entry.frags += game.frags;
+    let tables = tables?;
+    let mut weighted = 0.0;
+    let mut battles = 0u32;
+    for scope in [
+        RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Random),
+        RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Ranked),
+        RatingScope::Rated(wowsunpack::rating_scope::RatedBattle::Clan),
+    ] {
+        let Some(table) = tables.for_scope(scope) else { continue };
+        let mut per_ship: std::collections::HashMap<GameParamId, ShipBattleStats> = std::collections::HashMap::new();
+        for game in games.iter().filter(|game| game.rating_scope() == scope) {
+            let entry = per_ship.entry(game.ship_id).or_insert(ShipBattleStats { ship_id: game.ship_id, battles: 0, damage: 0, wins: 0, frags: 0 });
+            entry.battles += 1;
+            entry.damage += game.damage;
+            entry.wins += u32::from(game.is_win);
+            entry.frags += game.frags;
+        }
+        let stats: Vec<ShipBattleStats> = per_ship.into_values().collect();
+        let count: u32 = stats.iter().map(|stat| stat.battles).sum();
+        if count > 0 {
+            if let Some(result) = table.calculate_pr(&stats) {
+                weighted += result.pr * f64::from(count);
+                battles += count;
+            }
+        }
     }
-
-    let stats: Vec<ShipBattleStats> = per_ship.into_values().collect();
-    table.calculate_pr(&stats)
+    (battles > 0).then(|| PersonalRatingResult::new(weighted / f64::from(battles)))
 }
 
 /// One ship's rating across the games in view: its worst, its best, and the
@@ -1059,7 +1083,7 @@ impl PrStats {
     /// produces, and when the games name more than one ship: the aggregate is
     /// scored against one ship's expected values, so pooling two ships into it
     /// would rate them both as the first.
-    pub fn from_games(games: &[&PerGameStat], table: &PersonalRatingData) -> Option<Self> {
+    pub fn from_games(games: &[&PerGameStat], tables: &PersonalRatingTables) -> Option<Self> {
         let first = games.first()?;
         let ship_id = first.ship_id;
         if games.iter().any(|game| game.ship_id != ship_id) {
@@ -1067,21 +1091,14 @@ impl PrStats {
         }
 
         let rated: Vec<&PerGameStat> = games.iter().copied().filter(|game| game.rating_scope().is_rated()).collect();
-        let ratings: Vec<f64> = rated.iter().filter_map(|game| game.personal_rating(Some(table))).collect();
+        let ratings: Vec<f64> = rated.iter().filter_map(|game| game.personal_rating(Some(tables))).collect();
         if ratings.is_empty() {
             return None;
         }
         let min = ratings.iter().copied().fold(f64::INFINITY, f64::min);
         let max = ratings.iter().copied().fold(f64::NEG_INFINITY, f64::max);
 
-        let aggregate = ShipBattleStats {
-            ship_id,
-            battles: rated.len() as u32,
-            damage: rated.iter().map(|game| game.damage).sum(),
-            wins: rated.iter().filter(|game| game.is_win).count() as u32,
-            frags: rated.iter().map(|game| game.frags).sum(),
-        };
-        let average = table.calculate_pr(&[aggregate])?;
+        let average = session_personal_rating(&rated, Some(tables))?;
 
         Some(Self { min: PersonalRatingResult::new(min), max: PersonalRatingResult::new(max), average })
     }
@@ -1304,11 +1321,14 @@ mod tests {
     }
 
     #[test]
-    fn match_contribution_is_absent_without_a_random_or_ranked_game() {
+    fn match_contribution_counts_clan_battles_but_not_other_modes() {
         let games = [rated_game("cooperative", 3_000), rated_game("clan", 1_200), rated_game("event", 900)];
         let games: Vec<&PerGameStat> = games.iter().collect();
 
-        assert_eq!(McStats::from_games(&games), None);
+        assert_eq!(
+            McStats::from_games(&games),
+            Some(McStats { min: 1_200.0, max: 1_200.0, average: 1_200.0, rated_games: 1 })
+        );
     }
 
     #[test]
@@ -1669,6 +1689,11 @@ mod rating_tests {
     use super::PrStats;
     use super::session_personal_rating;
     use crate::personal_rating::PersonalRatingData;
+    use crate::personal_rating::PersonalRatingTables;
+
+    fn tables(table: PersonalRatingData) -> PersonalRatingTables { PersonalRatingTables { random: Some(table), ..PersonalRatingTables::default() } }
+
+    fn fixture_tables() -> PersonalRatingTables { tables(fixture_table()) }
 
     fn game() -> PerGameStat {
         PerGameStat {
@@ -1718,7 +1743,8 @@ mod rating_tests {
         let weak = rated_game((expected.average_damage_dealt * 0.5) as u64, 0, false);
         let games = [&strong, &weak];
 
-        let stats = PrStats::from_games(&games, &table).expect("both games rate");
+        let tables = tables(table);
+        let stats = PrStats::from_games(&games, &tables).expect("both games rate");
 
         assert!(stats.max.pr > stats.min.pr, "the high-damage game rates higher");
         assert!(
@@ -1731,7 +1757,7 @@ mod rating_tests {
     fn a_ship_the_table_does_not_carry_has_no_rating() {
         let table = PersonalRatingData::new();
         let played = rated_game(100_000, 2, true);
-        assert!(PrStats::from_games(&[&played], &table).is_none());
+        assert!(PrStats::from_games(&[&played], &tables(table)).is_none());
     }
 
     #[test]
@@ -1741,8 +1767,9 @@ mod rating_tests {
         let weak = rated_game(10_000, 0, false);
         let info = PerformanceInfo::from_games(&[&strong, &weak]);
 
-        let aggregate = info.personal_rating(&table).expect("the fixture rates this ship");
-        let stats = PrStats::from_games(&[&strong, &weak], &table).expect("both games rate");
+        let tables = tables(table);
+        let aggregate = info.personal_rating(&tables).expect("the fixture rates this ship");
+        let stats = PrStats::from_games(&[&strong, &weak], &tables).expect("both games rate");
 
         assert!((aggregate.pr - stats.average.pr).abs() < 1e-9, "the table row and the header report one figure");
     }
@@ -1750,7 +1777,7 @@ mod rating_tests {
     #[test]
     fn a_ship_with_no_games_has_no_aggregate_rating() {
         let info = PerformanceInfo::from_games(&[]);
-        assert!(info.personal_rating(&fixture_table()).is_none(), "no ship played, so nothing to rate");
+        assert!(info.personal_rating(&tables(fixture_table())).is_none(), "no ship played, so nothing to rate");
     }
 
     #[test]
@@ -1779,7 +1806,10 @@ mod scope_tests {
     use super::session_personal_rating;
     use super::table::ship_header;
     use crate::personal_rating::PersonalRatingData;
+    use crate::personal_rating::PersonalRatingTables;
     use crate::personal_rating::ShipBattleStats;
+
+    fn tables(table: PersonalRatingData) -> PersonalRatingTables { PersonalRatingTables { random: Some(table), ..PersonalRatingTables::default() } }
 
     /// A ship the fixture carries expected values for.
     const RATED_SHIP: u64 = 3374266064;
@@ -1831,7 +1861,7 @@ mod scope_tests {
     }
 
     fn rated_subset(games: &[PerGameStat]) -> Vec<&PerGameStat> {
-        games.iter().filter(|game| matches!(game.match_group.as_str(), "pvp" | "ranked")).collect()
+        games.iter().filter(|game| matches!(game.match_group.as_str(), "pvp" | "ranked" | "clan")).collect()
     }
 
     fn coop_only() -> Vec<PerGameStat> {
@@ -1863,7 +1893,7 @@ mod scope_tests {
         assert_eq!(info.total_games(), 8, "every game still counts toward the averages");
         assert_eq!(info.rated_win_rate(), Some(50.0));
         assert_eq!(info.records().rated(), Record { wins: 2, losses: 2, draws: 0 });
-        assert_eq!(info.records().other, Record { wins: 3, losses: 1, draws: 0 });
+        assert_eq!(info.records().other, Record { wins: 3, losses: 0, draws: 0 });
         let header = ship_header("Yamato", &info, None, None);
         assert_eq!(header.to_string(), "Yamato 2W/2L (50%)");
         assert_eq!((header.lead.as_str(), header.win_rate), ("Yamato 2W/2L", Some(50.0)), "the rate is set apart");
@@ -1878,8 +1908,9 @@ mod scope_tests {
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
 
-        let session = session_personal_rating(&all, Some(&table)).expect("the rated games rate");
-        assert_eq!(Some(session.clone()), session_personal_rating(&rated, Some(&table)));
+        let tables = tables(table.clone());
+        let session = session_personal_rating(&all, Some(&tables)).expect("the rated games rate");
+        assert_eq!(Some(session.clone()), session_personal_rating(&rated, Some(&tables)));
         let every_game = table
             .calculate_pr(&[ShipBattleStats {
                 ship_id: RATED_SHIP.into(),
@@ -1891,30 +1922,39 @@ mod scope_tests {
             .expect("the fixture rates this ship");
         assert!((session.pr - every_game.pr).abs() > 1.0, "the other modes are excluded, not counted");
 
-        assert_eq!(PrStats::from_games(&all, &table), PrStats::from_games(&rated, &table));
+        assert_eq!(PrStats::from_games(&all, &tables), PrStats::from_games(&rated, &tables));
         assert_eq!(
-            PerformanceInfo::from_games(&all).personal_rating(&table),
-            PerformanceInfo::from_games(&rated).personal_rating(&table)
+            PerformanceInfo::from_games(&all).personal_rating(&tables),
+            PerformanceInfo::from_games(&rated).personal_rating(&tables)
         );
-        assert_eq!(all[1].personal_rating(Some(&table)), None, "a co-op game carries no rating of its own");
+        assert_eq!(all[1].personal_rating(Some(&tables)), None, "a co-op game carries no rating of its own");
     }
 
     #[test]
     fn charts_plot_rating_and_win_rate_over_the_rated_games_alone() {
         let table = fixture_table();
+        let tables = tables(table);
         let games = mixed();
         let all: Vec<&PerGameStat> = games.iter().collect();
         let rated = rated_subset(&games);
         let ships = [RATED_SHIP.into()];
 
         for stat in [ChartableStat::PersonalRating, ChartableStat::WinRate] {
-            let mixed_lines = line_chart_series(&all, stat, &ships, Some(&table), true, true);
-            let rated_lines = line_chart_series(&rated, stat, &ships, Some(&table), true, true);
+            let mixed_lines = line_chart_series(&all, stat, &ships, Some(&tables), true, true);
+            let rated_lines = line_chart_series(&rated, stat, &ships, Some(&tables), true, true);
             assert_eq!(mixed_lines, rated_lines, "{stat:?}");
-            assert_eq!(mixed_lines[0].points.len(), rated.len(), "{stat:?}: one point per rated game");
+            let expected_points = match stat {
+                ChartableStat::WinRate => rated.iter().filter(|game| game.rating_scope().is_rated()).count(),
+                ChartableStat::PersonalRating => rated
+                    .iter()
+                    .filter(|game| tables.for_scope(game.rating_scope()).is_some())
+                    .count(),
+                _ => unreachable!("only rating and win rate are tested"),
+            };
+            assert_eq!(mixed_lines[0].points.len(), expected_points, "{stat:?}: only games with a matching rating scope contribute");
 
-            let bars = bar_chart_series(&per_ship_performance_by_id(&all), stat, &ships, Some(&table));
-            let rated_bars = bar_chart_series(&per_ship_performance_by_id(&rated), stat, &ships, Some(&table));
+            let bars = bar_chart_series(&per_ship_performance_by_id(&all), stat, &ships, Some(&tables));
+            let rated_bars = bar_chart_series(&per_ship_performance_by_id(&rated), stat, &ships, Some(&tables));
             assert_eq!(bars, rated_bars, "{stat:?}");
         }
     }
@@ -1924,18 +1964,19 @@ mod scope_tests {
     #[test]
     fn a_set_of_only_other_modes_has_no_win_rate_and_no_rating() {
         let table = fixture_table();
+        let tables = tables(table);
         let games = coop_only();
         let refs: Vec<&PerGameStat> = games.iter().collect();
         let ships = [RATED_SHIP.into()];
 
         let summary = SessionSummary::from_games(&refs);
         assert_eq!(summary.records.rated().win_rate(), None);
-        assert_eq!(session_personal_rating(&refs, Some(&table)), None);
-        assert_eq!(PrStats::from_games(&refs, &table), None);
+        assert_eq!(session_personal_rating(&refs, Some(&tables)), None);
+        assert_eq!(PrStats::from_games(&refs, &tables), None);
 
         let info = PerformanceInfo::from_games(&refs);
         assert_eq!(info.rated_win_rate(), None);
-        assert_eq!(info.personal_rating(&table), None);
+        assert_eq!(info.personal_rating(&tables), None);
         assert_eq!(
             ship_header("Yamato", &info, None, None).to_string(),
             "Yamato",
@@ -1943,8 +1984,8 @@ mod scope_tests {
         );
 
         for stat in [ChartableStat::PersonalRating, ChartableStat::WinRate] {
-            assert!(line_chart_series(&refs, stat, &ships, Some(&table), true, true).is_empty(), "{stat:?}");
-            let bars = bar_chart_series(&per_ship_performance_by_id(&refs), stat, &ships, Some(&table));
+            assert!(line_chart_series(&refs, stat, &ships, Some(&tables), true, true).is_empty(), "{stat:?}");
+            let bars = bar_chart_series(&per_ship_performance_by_id(&refs), stat, &ships, Some(&tables));
             assert!(bars.is_empty(), "{stat:?}");
         }
 

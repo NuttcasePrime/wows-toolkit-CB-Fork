@@ -60,7 +60,7 @@ use wows_toolkit_services::game_data_cache::CacheOutcome;
 use wows_toolkit_services::upload::LedgerUse;
 use wows_toolkit_services::upload::Outcome;
 use wows_toolkit_viewmodel::palette::PaletteMode;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::query_bar::seed;
 use wows_toolkit_viewmodel::settings::DataSharingMode;
 use wt_translations::t;
@@ -286,7 +286,7 @@ pub struct BrowserWork {
     events: StoredValue<Option<BrowserEvents>, LocalStorage>,
     owner: StoredValue<Owner, LocalStorage>,
     /// The expected-values table the replays tab read, which rates rows a write stored unrated.
-    personal_rating: StoredValue<Option<Arc<PersonalRatingData>>, LocalStorage>,
+    personal_rating: StoredValue<Option<Arc<PersonalRatingTables>>, LocalStorage>,
     rating_repair: StoredValue<RatingRepair, LocalStorage>,
     /// The shell's own build over the install's directory, which no pass here runs beside.
     shell_index: ReplayIndexJobs,
@@ -1083,7 +1083,7 @@ impl BrowserControl {
     }
 
     /// Takes the replays tab's rating table, and rates the index rows stored without one.
-    pub fn adopt_personal_rating(self, table: Arc<PersonalRatingData>) {
+    pub fn adopt_personal_rating(self, table: Arc<PersonalRatingTables>) {
         self.work.personal_rating.set_value(Some(table));
         repair_personal_ratings(self);
     }

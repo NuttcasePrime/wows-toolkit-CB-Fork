@@ -12,7 +12,7 @@ use wt_translations::t;
 
 use super::PerGameStat;
 use super::PerformanceInfo;
-use crate::personal_rating::PersonalRatingData;
+use crate::personal_rating::PersonalRatingTables;
 use crate::personal_rating::ShipBattleStats;
 
 /// A statistic a chart can plot.
@@ -435,7 +435,7 @@ pub fn line_chart_series(
     games: &[&PerGameStat],
     stat: ChartableStat,
     selected: &[GameParamId],
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
     running: bool,
     combined: bool,
 ) -> Vec<ChartSeries> {
@@ -472,13 +472,13 @@ pub fn line_chart_series(
 /// Win rate counts the wins so far over the games so far, and personal rating
 /// is recomputed from everything played so far rather than averaged, since a
 /// rating is not the mean of the ratings it is made of. Both count Random and
-/// Ranked games alone: any other game adds no point and moves neither. Every
+/// Ranked and Clan Battles alone: any other game adds no point and moves neither. Every
 /// other statistic, survival rate included, is the mean of the games so far
 /// that recorded it; a game that did not adds no point and moves nothing.
 fn accumulated_points(
     games: &[&PerGameStat],
     stat: ChartableStat,
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
 ) -> Vec<SeriesPoint> {
     match stat {
         ChartableStat::WinRate => {
@@ -493,27 +493,28 @@ fn accumulated_points(
                 })
                 .collect()
         }
-        ChartableStat::PersonalRating => {
-            let Some(table) = rating else { return Vec::new() };
-            let mut played: HashMap<GameParamId, ShipBattleStats> = HashMap::new();
+        ChartableStat::MatchContribution => {
+            let mut sum = 0.0;
+            let mut counted = 0u32;
             games
                 .iter()
                 .filter(|game| game.rating_scope().is_rated())
                 .filter_map(|game| {
-                    let entry = played.entry(game.ship_id).or_insert(ShipBattleStats {
-                        ship_id: game.ship_id,
-                        battles: 0,
-                        damage: 0,
-                        wins: 0,
-                        frags: 0,
-                    });
-                    entry.battles += 1;
-                    entry.damage += game.damage;
-                    entry.wins += u32::from(game.is_win);
-                    entry.frags += game.frags;
-
-                    let stats: Vec<ShipBattleStats> = played.values().cloned().collect();
-                    let value = table.calculate_pr(&stats)?.pr;
+                    sum += stat.tally(game)?;
+                    counted += 1;
+                    Some(SeriesPoint { label: game.game_time.clone(), value: sum / f64::from(counted) })
+                })
+                .collect()
+        }
+        ChartableStat::PersonalRating => {
+            let Some(tables) = rating else { return Vec::new() };
+            games
+                .iter()
+                .enumerate()
+                .filter(|(_, game)| tables.for_scope(game.rating_scope()).is_some())
+                .filter_map(|(index, game)| {
+                    let played: Vec<&PerGameStat> = games.iter().take(index + 1).copied().collect();
+                    let value = super::session_personal_rating(&played, Some(tables))?.pr;
                     Some(SeriesPoint { label: game.game_time.clone(), value })
                 })
                 .collect()
@@ -549,7 +550,7 @@ pub fn bar_chart_series(
     ships: &[(String, PerformanceInfo)],
     stat: ChartableStat,
     selected: &[GameParamId],
-    rating: Option<&PersonalRatingData>,
+    rating: Option<&PersonalRatingTables>,
 ) -> Vec<ChartBar> {
     let drawn: Vec<&(String, PerformanceInfo)> =
         ships.iter().filter(|(_, info)| info.ship_id().is_none_or(|id| selected.contains(&id))).collect();

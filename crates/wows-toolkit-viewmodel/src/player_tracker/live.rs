@@ -369,7 +369,7 @@ pub struct RowStats {
 pub fn row_stats(stats: Option<&PlayerStatsOut>, mode: WinRateMode, rating_scope: RatingScope) -> RowStats {
     let stats = scope_figures(stats, mode);
 
-    RowStats { pr: stats.pr.filter(|_| rating_scope.is_rated()), ..stats }
+    RowStats { pr: stats.pr.filter(|_| rating_scope.is_random_or_ranked()), ..stats }
 }
 
 /// The statistics a roster in a match of `rating_scope` shows that are not the

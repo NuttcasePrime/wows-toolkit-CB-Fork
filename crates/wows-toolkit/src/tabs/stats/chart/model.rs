@@ -4,7 +4,7 @@
 //! every change is a whole [`ChartSettings`] the tab can save as it stands.
 
 use wows_replays::types::GameParamId;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::stats::DivisionFilter;
 use wows_toolkit_viewmodel::stats::PerGameStat;
 use wows_toolkit_viewmodel::stats::StatsFilters;
@@ -58,7 +58,7 @@ impl ChartModel {
         settings: &ChartSettings,
         games: &[PerGameStat],
         filters: &StatsFilters,
-        rating: Option<&PersonalRatingData>,
+        rating: Option<&PersonalRatingTables>,
     ) -> Self {
         let stat = shown_stat(settings, rating.is_some());
         let effective = effective_filters(settings, filters);

@@ -1088,22 +1088,37 @@ pub async fn has_stale_replay_records(
 
 /// Clears the stored MC of the arena of record (`?1` source, `?2` path) when
 /// the battle is one no rating applies to. The predicate mirrors
-/// `RatingScope::of_battle` as migration `020_unrated_battle_mc.sql` does: a
-/// `game_type` decides, and an empty one falls back to the match group. A test
-/// in `tests/index_pr_repair.rs` checks it against the classifier.
+/// `RatingScope::of_battle`: a `game_type` decides, and an empty one falls
+/// back to the match group. The historical migration retains its original
+/// Random/Ranked-only classification; this predicate follows the current scope.
 const CLEAR_UNRATED_MC_OF_RECORD: &str = "UPDATE indexed_vehicle SET mc = NULL, mc_torpedoes_observed = 0 \
      WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
        AND (mc IS NOT NULL OR mc_torpedoes_observed <> 0) \
        AND arena_id IN (SELECT arena_id FROM indexed_match \
-         WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle') \
-                    OR (game_type = '' AND match_group IN ('pvp', 'ranked'))))";
+         WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
+
+/// Clears stored PR figures only for battles to which no rating applies.
+/// Random, Ranked, and Clan Battles each have their own expected-values table.
+const CLEAR_UNRATED_PR_OF_RECORD: &str = "UPDATE replay_record SET self_pr = NULL \
+     WHERE source_id = ?1 AND replay_path = ?2 AND self_pr IS NOT NULL \
+       AND EXISTS (SELECT 1 FROM indexed_match WHERE arena_id = replay_record.arena_id \
+         AND NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                  OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
+
+const CLEAR_UNRATED_PR_OF_VEHICLES: &str = "UPDATE indexed_vehicle SET pr = NULL \
+     WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?1 AND replay_path = ?2) \
+       AND pr IS NOT NULL \
+       AND arena_id IN (SELECT arena_id FROM indexed_match \
+         WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                    OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan'))))";
 
 /// Marks the rows under a completely scanned `root` as handled by the current
 /// parser, so a replay that could not be reparsed does not start the scan again.
 ///
-/// Under `rateable_mc` the roster rows of those replays' arenas are stamped
-/// with that MC revision too, keeping whatever `mc` they hold, except in a
-/// battle MC does not apply to, whose `mc` is cleared whatever the revision.
+/// Under `rateable_mc`, rows that already carry MC are stamped with that
+/// revision. Unrated battles are stamped after their MC is cleared; rated rows
+/// with no MC stay stale so a later-arriving mode table can rate them.
 pub async fn mark_replay_records_current(
     pool: &SqlitePool,
     source: SourceId,
@@ -1114,11 +1129,16 @@ pub async fn mark_replay_records_current(
     let mut tx = pool.begin().await?;
     for path in stale {
         sqlx::query(CLEAR_UNRATED_MC_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_UNRATED_PR_OF_RECORD).bind(source.0).bind(&path).execute(&mut *tx).await?;
+        sqlx::query(CLEAR_UNRATED_PR_OF_VEHICLES).bind(source.0).bind(&path).execute(&mut *tx).await?;
         if let Some(version) = rateable_mc {
             sqlx::query(
                 "UPDATE indexed_vehicle SET mc_version = ?1 \
                  WHERE arena_id = (SELECT arena_id FROM replay_record WHERE source_id = ?2 AND replay_path = ?3) \
-                   AND (mc_version IS NULL OR mc_version < ?1)",
+                   AND (mc_version IS NULL OR mc_version < ?1) \
+                   AND (mc IS NOT NULL OR arena_id IN (SELECT arena_id FROM indexed_match \
+                     WHERE NOT (game_type IN ('RandomBattle', 'RankedBattle', 'OldRankedBattle', 'ClanBattle') \
+                                OR (game_type = '' AND match_group IN ('pvp', 'ranked', 'clan')))))",
             )
             .bind(i64::from(version.0))
             .bind(source.0)
@@ -2335,15 +2355,23 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     let mut gaps = Vec::new();
 
     let record_rows = sqlx::query(
-        "SELECT r.record_id, r.self_ship_id, r.self_damage, r.self_kills, r.outcome, m.game_type, m.match_group \
+        "SELECT r.record_id, r.self_ship_id, r.self_damage, r.self_kills, r.outcome, m.game_type, m.match_group, \
+                self_vehicle.realm AS self_realm \
          FROM replay_record r JOIN indexed_match m ON m.arena_id = r.arena_id \
+         LEFT JOIN indexed_vehicle self_vehicle ON self_vehicle.arena_id = r.arena_id \
+              AND self_vehicle.account_id = r.self_account_id AND self_vehicle.ship_id = r.self_ship_id \
          WHERE r.self_pr IS NULL AND r.self_ship_id IS NOT NULL AND r.self_damage IS NOT NULL",
     )
     .fetch_all(pool)
     .await?;
     for row in &record_rows {
-        if !row_rating_scope(row)?.is_rated() {
+        let rating_scope = row_rating_scope(row)?;
+        if !rating_scope.is_rated() {
             continue;
+        }
+        if rating_scope == RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            let realm: Option<String> = row.try_get("self_realm")?;
+            if !is_na_rating_region(realm.as_deref()) { continue; }
         }
         let damage: i64 = row.try_get("self_damage")?;
         let Ok(damage) = u64::try_from(damage) else {
@@ -2351,6 +2379,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         };
         let outcome: String = row.try_get("outcome")?;
         gaps.push(PrGap {
+            rating_scope,
             target: PrTarget::Record(RecordId(row.try_get::<i64, _>("record_id")?)),
             inputs: PrInputs {
                 ship_id: GameParamId::from(row.try_get::<i64, _>("self_ship_id")? as u64),
@@ -2362,7 +2391,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     }
 
     let vehicle_rows = sqlx::query(
-        "SELECT v.arena_id, v.account_id, v.ship_id, v.damage, v.kills, m.game_type, m.match_group, \
+        "SELECT v.arena_id, v.account_id, v.ship_id, v.damage, v.kills, v.realm, m.game_type, m.match_group, \
                 (SELECT rr.outcome FROM replay_record rr WHERE rr.arena_id = v.arena_id \
                    ORDER BY (rr.file_mtime IS NOT NULL) DESC, rr.indexed_at DESC LIMIT 1) AS outcome \
          FROM indexed_vehicle v JOIN indexed_match m ON m.arena_id = v.arena_id \
@@ -2371,8 +2400,13 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     .fetch_all(pool)
     .await?;
     for row in &vehicle_rows {
-        if !row_rating_scope(row)?.is_rated() {
+        let rating_scope = row_rating_scope(row)?;
+        if !rating_scope.is_rated() {
             continue;
+        }
+        if rating_scope == RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            let realm: Option<String> = row.try_get("realm")?;
+            if !is_na_rating_region(realm.as_deref()) { continue; }
         }
         let damage: i64 = row.try_get("damage")?;
         let Ok(damage) = u64::try_from(damage) else {
@@ -2381,6 +2415,7 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
         let outcome: Option<String> = row.try_get("outcome")?;
         let ship_id = GameParamId::from(row.try_get::<i64, _>("ship_id")? as u64);
         gaps.push(PrGap {
+            rating_scope,
             target: PrTarget::Vehicle {
                 arena_id: ArenaId::new(row.try_get::<i64, _>("arena_id")?),
                 account_id: AccountId::from(row.try_get::<i64, _>("account_id")?),
@@ -2396,6 +2431,14 @@ pub async fn pr_gaps(pool: &SqlitePool) -> Result<Vec<PrGap>, IndexError> {
     }
 
     Ok(gaps)
+}
+
+/// Whether the replay's realm positively identifies the North American server.
+fn is_na_rating_region(realm: Option<&str>) -> bool {
+    realm.is_some_and(|realm| {
+        let realm = realm.trim();
+        realm.eq_ignore_ascii_case("com") || realm.eq_ignore_ascii_case("na")
+    })
 }
 
 /// The rating scope of a row that selects `m.game_type` and `m.match_group`.

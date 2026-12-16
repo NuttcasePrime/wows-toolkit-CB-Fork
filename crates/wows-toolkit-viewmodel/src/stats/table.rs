@@ -13,6 +13,8 @@ use super::PerGameStat;
 use super::PerformanceInfo;
 use super::PrStats;
 use crate::formatting::separate_number;
+use crate::personal_rating::PersonalRatingTables;
+#[cfg(test)]
 use crate::personal_rating::PersonalRatingData;
 use crate::personal_rating::PersonalRatingResult;
 
@@ -321,7 +323,7 @@ impl ShipSummary {
 /// against a single ship's expected values.
 pub fn ship_summaries(
     games: &[&PerGameStat],
-    table: Option<&PersonalRatingData>,
+    tables: Option<&PersonalRatingTables>,
     locale: Option<&str>,
 ) -> Vec<ShipSummary> {
     let mut by_ship: BTreeMap<u64, Vec<&PerGameStat>> = BTreeMap::new();
@@ -334,7 +336,7 @@ pub fn ship_summaries(
         .filter_map(|games| {
             let first = games.first()?;
             let performance = PerformanceInfo::from_games(&games);
-            let rating = table.and_then(|table| PrStats::from_games(&games, table));
+            let rating = tables.and_then(|tables| PrStats::from_games(&games, tables));
             let match_contribution = McStats::from_games(&games);
             let header =
                 ship_header(&first.ship_name, &performance, rating.as_ref(), match_contribution.as_ref()).to_string();
@@ -599,7 +601,8 @@ mod tests {
 
     fn summaries_of(games: &[PerGameStat], table: Option<&PersonalRatingData>) -> Vec<ShipSummary> {
         let refs: Vec<&PerGameStat> = games.iter().collect();
-        ship_summaries(&refs, table, Some("en"))
+        let tables = table.cloned().map(|random| PersonalRatingTables { random: Some(random), ..PersonalRatingTables::default() });
+        ship_summaries(&refs, tables.as_ref(), Some("en"))
     }
 
     #[test]

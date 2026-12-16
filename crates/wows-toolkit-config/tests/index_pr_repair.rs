@@ -377,11 +377,11 @@ fn scope_cases() -> Vec<(String, String)> {
     cases
 }
 
-/// The migration that clears ratings stored for unrated battles has to select
-/// exactly the battles `RatingScope::of_battle` calls unrated: SQL cannot call
-/// the classifier, so the two are kept in step by this test.
+/// Migration 016 predates Clan Battle rating support. Keep its historical
+/// Random/Ranked-only cleanup semantics immutable; current scope handling is
+/// covered by the live repair and MC-version tests below.
 #[tokio::test]
-async fn the_unrated_rating_migration_agrees_with_the_rating_scope() {
+async fn the_unrated_rating_migration_keeps_its_historical_scope() {
     let cases = scope_cases();
     let pool = mem_pool().await;
     let src = source(&pool).await;
@@ -394,9 +394,10 @@ async fn the_unrated_rating_migration_agrees_with_the_rating_scope() {
     sqlx::raw_sql(include_str!("../migrations/016_unrated_battle_pr.sql")).execute(&pool).await.unwrap();
 
     for (arena, (game_type, match_group)) in (1..).zip(&cases) {
-        let scope = RatingScope::of_battle(&BattleType::from_value(game_type, Version::default()), match_group);
+        let legacy_rated = matches!(game_type.as_str(), "RandomBattle" | "RankedBattle" | "OldRankedBattle")
+            || (game_type.is_empty() && matches!(match_group.as_str(), "pvp" | "ranked"));
         let (expected_record, expected_vehicle) =
-            if scope.is_rated() { (Some(1500.0), Some(1200.0)) } else { (None, None) };
+            if legacy_rated { (Some(1500.0), Some(1200.0)) } else { (None, None) };
         assert_eq!(stored_record_pr(&pool, arena).await, expected_record, "record of {game_type:?}/{match_group:?}");
         assert_eq!(
             stored_vehicle_pr(&pool, arena, arena).await,
@@ -437,10 +438,11 @@ async fn assert_mc_left_by_scope(pool: &sqlx::SqlitePool, cases: &[(String, Stri
     }
 }
 
-/// The migration that clears MC stored for unrated battles has to select
-/// exactly the battles `RatingScope::of_battle` calls unrated.
+/// Migration 020 predates Clan Battle rating support. Its historical cleanup
+/// remains Random/Ranked-only; current MC invalidation is tested separately
+/// by `marking_records_current_clears_mc_by_the_rating_scope`.
 #[tokio::test]
-async fn the_unrated_mc_migration_agrees_with_the_rating_scope() {
+async fn the_unrated_mc_migration_keeps_its_historical_scope() {
     let cases = scope_cases();
     let pool = mem_pool().await;
     let src = source(&pool).await;
@@ -452,7 +454,12 @@ async fn the_unrated_mc_migration_agrees_with_the_rating_scope() {
 
     sqlx::raw_sql(include_str!("../migrations/020_unrated_battle_mc.sql")).execute(&pool).await.unwrap();
 
-    assert_mc_left_by_scope(&pool, &cases).await;
+    for (arena, (game_type, match_group)) in (1..).zip(&cases) {
+        let legacy_rated = matches!(game_type.as_str(), "RandomBattle" | "RankedBattle" | "OldRankedBattle")
+            || (game_type.is_empty() && matches!(match_group.as_str(), "pvp" | "ranked"));
+        let expected = if legacy_rated { (Some(1400.0), true) } else { (None, false) };
+        assert_eq!(stored_mc(&pool, arena).await, expected, "roster row of {game_type:?}/{match_group:?}");
+    }
 }
 
 /// Marking replays that could not be reparsed as current stamps the new MC

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use serde::Deserialize;
 use serde::Serialize;
 use wows_replays::types::GameParamId;
+use wows_core::rating_scope::{RatedBattle, RatingScope};
 
 /// Re-exported from `wows-core`, which owns the band boundaries so a
 /// consumer that only classifies a recorded PR does not need this crate.
@@ -106,25 +107,120 @@ pub struct ShipBattleStats {
 }
 
 /// Manager for PR expected values data
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PersonalRatingData {
     data: Option<ExpectedValuesData>,
+    metadata: Option<ExpectedValuesMetadata>,
+}
+
+/// Optional provenance emitted beside locally generated expected-value tables.
+/// Public WoWS Numbers tables do not publish sample counts, so those remain unknown.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ExpectedValuesMetadata {
+    pub generated_at: Option<u64>,
+    pub source: Option<String>,
+    pub region: Option<String>,
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub game_versions: Vec<String>,
+    #[serde(default)]
+    pub seasons: Vec<String>,
+    #[serde(default)]
+    pub ship_samples: HashMap<String, u64>,
+}
+
+/// Expected-value tables kept strictly separate by rated battle type.
+/// Missing tables remain missing: a mode never borrows another mode's values.
+#[derive(Debug, Default, Clone)]
+pub struct PersonalRatingTables {
+    pub random: Option<PersonalRatingData>,
+    pub ranked: Option<PersonalRatingData>,
+    pub clan: Option<PersonalRatingData>,
+}
+
+impl PersonalRatingTables {
+    pub fn for_scope(&self, scope: RatingScope) -> Option<&PersonalRatingData> {
+        match scope {
+            RatingScope::Rated(RatedBattle::Random) => self.random.as_ref(),
+            RatingScope::Rated(RatedBattle::Ranked) => self.ranked.as_ref(),
+            RatingScope::Rated(RatedBattle::Clan) => self.clan.as_ref(),
+            RatingScope::Unrated => None,
+        }
+    }
+
+    pub fn has_any_loaded(&self) -> bool {
+        [&self.random, &self.ranked, &self.clan].into_iter().flatten().any(PersonalRatingData::is_loaded)
+    }
+
+    pub fn random(&self) -> Option<&PersonalRatingData> {
+        self.random.as_ref()
+    }
 }
 
 impl PersonalRatingData {
     pub fn new() -> Self {
-        Self { data: None }
+        Self { data: None, metadata: None }
     }
 
     /// Load expected values from parsed data
     pub fn load(&mut self, data: ExpectedValuesData) {
         self.data = Some(data);
+        self.metadata = None;
+    }
+
+    /// Loads optional source metadata from a sidecar JSON document.
+    pub fn load_metadata_from_bytes(&mut self, bytes: &[u8]) -> Result<(), serde_json::Error> {
+        self.metadata = Some(serde_json::from_slice(bytes)?);
+        Ok(())
+    }
+
+    /// The number of battle samples behind one ship's expected values, when known.
+    pub fn sample_count(&self, ship_id: GameParamId) -> Option<u64> {
+        self.metadata.as_ref()?.ship_samples.get(&ship_id.raw().to_string()).copied()
+    }
+
+    pub fn benchmark_region(&self) -> Option<&str> {
+        self.metadata.as_ref()?.region.as_deref()
+    }
+
+    pub fn benchmark_mode(&self) -> Option<&str> {
+        self.metadata.as_ref()?.mode.as_deref()
+    }
+
+    pub fn benchmark_source(&self) -> Option<&str> {
+        self.metadata.as_ref()?.source.as_deref()
+    }
+
+    pub fn benchmark_game_versions(&self) -> &[String] {
+        self.metadata.as_ref().map_or(&[], |metadata| metadata.game_versions.as_slice())
+    }
+
+    pub fn benchmark_seasons(&self) -> &[String] {
+        self.metadata.as_ref().map_or(&[], |metadata| metadata.seasons.as_slice())
+    }
+
+    pub fn benchmark_game_version(&self) -> Option<String> {
+        let versions = self.benchmark_game_versions();
+        match versions {
+            [version] => Some(version.clone()),
+            [] => None,
+            _ => Some(format!("Multiple versions ({})", versions.len())),
+        }
+    }
+
+    pub fn benchmark_season(&self) -> Option<String> {
+        let seasons = self.benchmark_seasons();
+        match seasons {
+            [season] => Some(season.clone()),
+            [] => None,
+            _ => Some(format!("Multiple seasons ({})", seasons.len())),
+        }
     }
 
     /// Load expected values from the given data
     pub fn load_from_bytes(&mut self, bytes: &[u8]) -> Result<(), serde_json::Error> {
         let data: ExpectedValuesData = serde_json::from_slice(bytes)?;
-        self.data = Some(data);
+        self.load(data);
         Ok(())
     }
 
@@ -133,6 +229,15 @@ impl PersonalRatingData {
         self.data.is_some()
     }
 
+    /// Unix timestamp carried by the expected-values snapshot, when published.
+    pub fn expected_values_timestamp(&self) -> Option<u64> {
+        self.metadata.as_ref().and_then(|metadata| metadata.generated_at)
+            .or_else(|| self.data.as_ref().map(|data| data.time))
+    }
+
+    /// How many ships the table carries expected values for. Zero for a
+    /// loaded-but-empty payload, which rates nothing: is_loaded alone does
+    /// not say whether there is anything to rate against.
     /// How many ships the table carries expected values for. Zero for a
     /// loaded-but-empty payload, which rates nothing: `is_loaded` alone does
     /// not say whether there is anything to rate against.
@@ -257,6 +362,45 @@ mod tests {
         let mut pr = PersonalRatingData::new();
         pr.load(fixture_data());
         pr
+    }
+
+    #[test]
+    fn expected_values_metadata_exposes_sample_count_and_provenance() {
+        let mut table = PersonalRatingData::new();
+        table.load_from_bytes(br#"{"time":100,"data":{"42":{"average_damage_dealt":1.0,"average_frags":1.0,"win_rate":50.0}}}"#)
+            .unwrap();
+        table.load_metadata_from_bytes(br#"{"generated_at":200,"source":"local_replays","region":"na","mode":"clan_battles","game_versions":["v1"],"seasons":[],"ship_samples":{"42":7}}"#)
+            .unwrap();
+        assert_eq!(table.sample_count(42u64.into()), Some(7));
+        assert_eq!(table.benchmark_region(), Some("na"));
+        assert_eq!(table.benchmark_mode(), Some("clan_battles"));
+        assert_eq!(table.benchmark_game_version(), Some("v1".to_owned()));
+        assert_eq!(table.benchmark_season(), None);
+        assert_eq!(table.expected_values_timestamp(), Some(200));
+    }
+
+    #[test]
+    fn expected_values_are_selected_only_from_the_matching_mode() {
+        use wows_core::rating_scope::{RatedBattle, RatingScope};
+        let random = loaded_pr_data();
+        let mut ranked = PersonalRatingData::new();
+        let mut clan = PersonalRatingData::new();
+        ranked.load(fixture_data());
+        clan.load(fixture_data());
+        let tables = PersonalRatingTables { random: Some(random), ranked: Some(ranked), clan: Some(clan) };
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Random)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Ranked)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Clan)).is_some());
+        assert!(tables.for_scope(RatingScope::Unrated).is_none());
+    }
+
+    #[test]
+    fn a_missing_mode_table_never_falls_back_to_random() {
+        use wows_core::rating_scope::{RatedBattle, RatingScope};
+        let tables = PersonalRatingTables { random: Some(loaded_pr_data()), ranked: None, clan: None };
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Random)).is_some());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Ranked)).is_none());
+        assert!(tables.for_scope(RatingScope::Rated(RatedBattle::Clan)).is_none());
     }
 
     #[test]

@@ -116,7 +116,7 @@ pub enum RecordScope {
 impl RecordScope {
     fn counts(self, battle: RatingScope) -> bool {
         match self {
-            Self::Rated => battle.is_rated(),
+            Self::Rated => battle.is_random_or_ranked(),
             Self::AllModes => true,
         }
     }

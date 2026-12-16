@@ -29,8 +29,7 @@ use wows_toolkit_viewmodel::index_rows::IndexContext;
 use wows_toolkit_viewmodel::index_rows::apply_sniper_flags;
 use wows_toolkit_viewmodel::index_rows::map_rows;
 use wows_toolkit_viewmodel::index_rows::pr_repairs;
-use wows_toolkit_viewmodel::index_rows::rateable_match_contribution;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::player_tracker::record::BattleRoster;
 use wows_toolkit_viewmodel::player_tracker::store as tracker_store;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -253,6 +252,32 @@ impl IndexOneError {
     }
 }
 
+/// Stores a replay's anonymized Clan Battle sample and refreshes the local table
+/// when a new arena is accepted. Called from both the bulk folder scan and the
+/// single-replay indexing path so initial imports contribute just like live updates.
+fn persist_clan_battle_contribution(
+    runtime: &tokio::runtime::Runtime,
+    pool: &SqlitePool,
+    batch: Option<&crate::clan_battle_data::ClanBattleContributionBatch>,
+) {
+    let Some(batch) = batch else { return };
+
+    match runtime.block_on(crate::clan_battle_data::persist_batch(pool, batch)) {
+        Ok(true) => {
+            if let (Some(region), Some(storage_dir)) = (batch.region.as_deref(), wows_toolkit_config::storage_dir()) {
+                let output = storage_dir.join(format!("expected_values_{region}_clan_battles.json"));
+                if let Err(err) = runtime.block_on(crate::clan_battle_data::generate_expected_values(pool, region, 1, &output)) {
+                    tracing::warn!(%region, "Clan Battle expected values were not regenerated: {err}");
+                }
+            }
+        }
+        Ok(false) => {}
+        Err(err) => {
+            tracing::warn!(battle_key = %batch.battle_key, "Clan Battle sample was not stored: {err}");
+        }
+    }
+}
+
 /// Parses one replay and stores what it says, writing its battle details over the saved
 /// session's game for it as well when `session_games` holds the battle.
 ///
@@ -264,7 +289,7 @@ pub fn index_one(
     pool: &SqlitePool,
     path: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     session_games: &SessionGames,
     source_id: SourceId,
     indexed_at: Timestamp,
@@ -273,6 +298,8 @@ pub fn index_one(
     // Rated here rather than by the parse: the parse would also rate every row
     // of the player table, which the index never reads.
     let parsed = parse_replay(path, game_data, None).map_err(IndexOneError::Parse)?;
+
+    persist_clan_battle_contribution(runtime, pool, parsed.clan_battle_contribution.as_ref());
 
     let read = SessionRead { session_stat: parsed.session_stat.as_ref(), session_games };
     store_read(runtime, pool, path, parsed.indexable, read, personal_rating, source_id, indexed_at, mode)
@@ -295,7 +322,7 @@ fn store_read(
     path: &Path,
     battle: IndexableBattle,
     session: SessionRead<'_>,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     source_id: SourceId,
     indexed_at: Timestamp,
     mode: IndexWriteMode,
@@ -337,7 +364,7 @@ pub fn index_parsed(
     pool: &SqlitePool,
     path: &Path,
     battle: IndexableBattle,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     source_id: SourceId,
     indexed_at: Timestamp,
     mode: IndexWriteMode,
@@ -369,14 +396,26 @@ struct StoredReplay<'a> {
 async fn store_battle(
     pool: &SqlitePool,
     mut battle: IndexableBattle,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     stored: &StoredReplay<'_>,
 ) -> Result<(), IndexOneError> {
     if let Some(table) = personal_rating {
-        battle.normalized.populate_personal_ratings(table);
+        battle.normalized.populate_personal_ratings_with_tables(table);
         // An unloaded table rates nobody, and its revision would mark the rows rated.
-        if table.is_loaded() {
-            battle.normalized.populate_match_contribution(table);
+        battle.normalized.populate_match_contribution_with_tables(table);
+    }
+
+    // Keep the account-linked historical context in a separate local-only
+    // table. This runs after MC calculation so any available MC is captured.
+    let expected_values_timestamp = personal_rating
+        .and_then(|tables| tables.for_scope(battle.normalized.metadata.rating_scope()))
+        .and_then(|table| table.expected_values_timestamp());
+    match crate::clan_battle_data::persist_local_player_history(
+        pool, battle.arena_id, &battle.normalized, expected_values_timestamp,
+    ).await {
+        Ok(_) => {}
+        Err(err) => {
+            tracing::warn!(arena_id = ?battle.arena_id, "local Clan Battle player history was not stored: {err}");
         }
     }
 
@@ -442,8 +481,8 @@ async fn store_battle(
 /// number changing month to month would change what a saved `pr < 800`
 /// search matches. Scans `replay_record` and `indexed_vehicle`, so run it off
 /// the UI thread.
-pub async fn repair_missing_pr(pool: &SqlitePool, personal_rating: &PersonalRatingData) -> Result<u64, IndexError> {
-    if !personal_rating.is_loaded() {
+pub async fn repair_missing_pr(pool: &SqlitePool, personal_rating: &PersonalRatingTables) -> Result<u64, IndexError> {
+    if !personal_rating.has_any_loaded() {
         return Ok(0);
     }
 
@@ -462,7 +501,7 @@ pub fn build_index(
     source_id: SourceId,
     root: &Path,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     mode: IndexMode,
     report: impl Fn(IndexProgress),
@@ -497,7 +536,7 @@ pub fn build_folder_index(
     source_id: SourceId,
     folder: &ReplayFolder,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     mode: IndexMode,
     report: impl Fn(IndexProgress),
@@ -505,7 +544,7 @@ pub fn build_folder_index(
 ) -> Result<IndexProgress, IndexError> {
     // What is already in, so a second run costs a directory listing rather than
     // a re-parse of every replay in it.
-    let rateable_mc = rateable_match_contribution(personal_rating);
+    let rateable_mc = personal_rating.filter(|tables| tables.has_any_loaded()).map(|_| MatchContributionVersion::CURRENT);
     let indexed: std::collections::HashSet<String> = match mode {
         IndexMode::FillGaps => {
             runtime.block_on(query::record_paths_in_source(pool, source_id, rateable_mc)).unwrap_or_default()
@@ -561,6 +600,7 @@ pub fn build_folder_index(
         let read = parse_replay(&path, game_data, personal_rating).map_err(IndexOneError::Parse);
         let stored = read.and_then(|parsed| {
             on_read(&path, &parsed);
+            persist_clan_battle_contribution(runtime, pool, parsed.clan_battle_contribution.as_ref());
             let write_mode = mode.write_mode();
             let session = SessionRead { session_stat: parsed.session_stat.as_ref(), session_games: &session_games };
             let battle = parsed.indexable;
@@ -676,7 +716,7 @@ pub fn reindex_replays(
     replays: &[ScopedReplay],
     write_mode: IndexWriteMode,
     game_data: &GameDataCache,
-    personal_rating: Option<&PersonalRatingData>,
+    personal_rating: Option<&PersonalRatingTables>,
     cancel: &AtomicBool,
     report: impl Fn(IndexProgress),
 ) -> Result<IndexProgress, ScopeSourceError> {
@@ -742,6 +782,7 @@ pub fn reindex_replays(
 
 #[cfg(test)]
 mod tests {
+    use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
     use wows_replays::analyzer::battle_controller::BattleResult;
     use wows_replays::types::ArenaId;
     use wows_replays::types::GameParamId;
@@ -794,7 +835,7 @@ mod tests {
     async fn store_rated_battle(
         pool: &SqlitePool,
         path: &Path,
-        personal_rating: Option<&PersonalRatingData>,
+        personal_rating: Option<&PersonalRatingTables>,
     ) -> SourceId {
         let now = Timestamp::now();
         let source = query::ensure_default_source(pool, Path::new("G:/wows/replays"), now)
@@ -829,12 +870,89 @@ mod tests {
         runtime().block_on(async {
             let pool = wows_toolkit_config::test_pool().await;
             let path = Path::new("G:/wows/replays/rated.wowsreplay");
-            let table = expected_values(100.0);
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
 
-            let source = store_rated_battle(&pool, path, Some(&table)).await;
+            let source = store_rated_battle(&pool, path, Some(&tables)).await;
 
             let rating = listed_rating(&pool, source, path).await.expect("the battle was rated");
             assert!((rating - 1150.0).abs() < 1e-6, "expected 1150, stored {rating}");
+        });
+    }
+
+    #[test]
+    fn a_clan_battle_uses_clan_expected_values_not_random_values() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-rated.wowsreplay");
+            let mut random = PersonalRatingData::new();
+            random.load_from_bytes(format!(r#"{{"time":0,"data":{{"{FIXTURE_PR_SHIP_ID}":{{"average_damage_dealt":100000.0,"average_frags":2.0,"win_rate":50.0}}}}}}"#).as_bytes()).unwrap();
+            let tables = PersonalRatingTables {
+                random: Some(random),
+                ranked: None,
+                clan: Some(expected_values(100.0)),
+            };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&tables), &stored).await.unwrap();
+            let rating = listed_rating(&pool, source, path).await.expect("the Clan Battles table rates the replay");
+            assert!((rating - 1150.0).abs() < 1e-6, "Clan Battles expected values should produce 1150, got {rating}");
+        });
+    }
+
+    #[test]
+    fn non_na_and_unknown_clan_replays_do_not_use_na_expected_values_or_history() {
+        runtime().block_on(async {
+            for (label, realm) in [("eu", Some("eu")), ("unknown", None)] {
+                let pool = wows_toolkit_config::test_pool().await;
+                let path = PathBuf::from(format!("G:/wows/replays/clan-{label}.wowsreplay"));
+                let mut battle = battle_of_type("ClanBattle", "clan");
+                battle.normalized.players.iter_mut().find(|player| player.is_self)
+                    .expect("fixture self player").realm = realm.map(str::to_owned);
+
+                let tables = PersonalRatingTables {
+                    random: None,
+                    ranked: None,
+                    clan: Some(expected_values(100.0)),
+                };
+                let now = Timestamp::now();
+                let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+                let stored = StoredReplay {
+                    path: &path,
+                    file_mtime: None,
+                    source_id: source,
+                    indexed_at: now,
+                    mode: IndexWriteMode::Incremental,
+                };
+                store_battle(&pool, battle, Some(&tables), &stored).await.unwrap();
+
+                assert_eq!(listed_rating(&pool, source, &path).await, None, "{label} replay must not use NA PR values");
+                let repaired = repair_missing_pr(&pool, &tables).await.unwrap();
+                assert_eq!(repaired, 0, "{label} replay must not be repaired against NA expected values");
+                let mc_version: Option<i64> = sqlx::query_scalar(
+                    "SELECT mc_version FROM indexed_vehicle WHERE arena_id = 1 AND account_id = 1",
+                ).fetch_one(&pool).await.unwrap();
+                assert!(mc_version.is_some(), "{label} replay should be marked evaluated, without storing NA MC");
+                assert_eq!(listed_match_contribution(&pool, source, &path).await, None, "{label} replay must not use NA MC values");
+                let history_rows: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM local_clan_battle_player_history",
+                ).fetch_one(&pool).await.unwrap();
+                assert_eq!(history_rows, 0, "{label} replay must not enter local player history");
+            }
+        });
+    }
+
+    #[test]
+    fn clan_battles_do_not_fall_back_to_random_expected_values() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-no-fallback.wowsreplay");
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&tables), &stored).await.unwrap();
+            assert_eq!(listed_rating(&pool, source, path).await, None, "Random values must not rate Clan Battles");
         });
     }
 
@@ -913,17 +1031,37 @@ mod tests {
             let source = store_rated_battle(&pool, path, None).await;
             assert_eq!(listed_rating(&pool, source, path).await, None, "nothing rated it yet");
 
-            let unloaded = repair_missing_pr(&pool, &PersonalRatingData::new()).await.expect("the repair runs");
+            let unloaded = repair_missing_pr(&pool, &PersonalRatingTables::default()).await.expect("the repair runs");
             assert_eq!(unloaded, 0, "a table that has not loaded rates nothing");
 
-            let filled = repair_missing_pr(&pool, &expected_values(100.0)).await.expect("the repair runs");
+            let filled = repair_missing_pr(&pool, &PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None }).await.expect("the repair runs");
             assert!(filled > 0, "the unrated rows were filled");
             let rating = listed_rating(&pool, source, path).await.expect("the battle was rated");
             assert!((rating - 1150.0).abs() < 1e-6, "expected 1150, stored {rating}");
 
-            let refilled = repair_missing_pr(&pool, &expected_values(50.0)).await.expect("the repair runs");
+            let refilled = repair_missing_pr(&pool, &PersonalRatingTables { random: Some(expected_values(50.0)), ranked: None, clan: None }).await.expect("the repair runs");
             assert_eq!(refilled, 0, "a stored rating is not replaced");
             assert_eq!(listed_rating(&pool, source, path).await, Some(rating));
+        });
+    }
+
+    #[test]
+    fn missing_clan_battle_pr_is_repaired_only_from_the_clan_table() {
+        runtime().block_on(async {
+            let pool = wows_toolkit_config::test_pool().await;
+            let path = Path::new("G:/wows/replays/clan-early.wowsreplay");
+            let random_only = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let now = Timestamp::now();
+            let source = query::ensure_default_source(&pool, Path::new("G:/wows/replays"), now).await.unwrap();
+            let stored = StoredReplay { path, file_mtime: None, source_id: source, indexed_at: now, mode: IndexWriteMode::Incremental };
+            store_battle(&pool, battle_of_type("ClanBattle", "clan"), Some(&random_only), &stored).await.unwrap();
+            assert_eq!(listed_rating(&pool, source, path).await, None);
+
+            let clan_only = PersonalRatingTables { random: None, ranked: None, clan: Some(expected_values(100.0)) };
+            let filled = repair_missing_pr(&pool, &clan_only).await.unwrap();
+            assert!(filled > 0, "the Clan Battles gap should be repaired from its matching table");
+            let rating = listed_rating(&pool, source, path).await.expect("the Clan Battles PR was repaired");
+            assert!((rating - 1150.0).abs() < 1e-6);
         });
     }
 
@@ -932,30 +1070,37 @@ mod tests {
         let mut battle = rated_battle();
         battle.normalized.metadata.game_type = game_type.to_owned();
         battle.normalized.metadata.match_group = match_group.to_owned();
+        if battle.normalized.metadata.rating_scope() == wows_core::rating_scope::RatingScope::Rated(wows_core::rating_scope::RatedBattle::Clan) {
+            battle.normalized.players.iter_mut().find(|player| player.is_self).unwrap().realm = Some("com".to_owned());
+        }
         battle
     }
 
-    /// MC is rated for Random and Ranked battles only, read from `gameType`,
+    /// MC is rated from the matching mode table, read from `gameType`,
     /// or from `matchGroup` in a replay too old to carry one.
     #[test]
-    fn match_contribution_is_rated_only_for_random_and_ranked_battles() {
+    fn match_contribution_uses_the_matching_mode_table() {
         let cases = [
             ("RandomBattle", "pvp", true),
             ("RankedBattle", "ranked", true),
             ("", "ranked", true),
             ("CooperativeBattle", "cooperative", false),
             ("PVEBattle", "pve", false),
-            ("ClanBattle", "clan", false),
+            ("ClanBattle", "clan", true),
             ("EventBattle", "event", false),
             ("BrawlBattle", "brawl", false),
             ("TrainingBattle", "training", false),
             ("", "cooperative", false),
         ];
-        let table = expected_values(100.0);
+        let tables = PersonalRatingTables {
+            random: Some(expected_values(100.0)),
+            ranked: Some(expected_values(100.0)),
+            clan: Some(expected_values(100.0)),
+        };
 
         for (game_type, match_group, rated) in cases {
             let mut normalized = battle_of_type(game_type, match_group).normalized;
-            normalized.populate_match_contribution(&table);
+            assert!(normalized.populate_match_contribution_with_tables(&tables) || !rated);
 
             let own = normalized.players.iter().find(|player| player.is_self).expect("the report has a self player");
             assert_eq!(own.match_contribution.is_some(), rated, "{game_type:?} in {match_group:?}");
@@ -963,6 +1108,15 @@ mod tests {
             let expected = (!rated).then_some(MatchContributionWithheld::UnratedBattle);
             assert_eq!(withheld, expected, "{game_type:?} in {match_group:?}");
         }
+    }
+
+    #[test]
+    fn clan_match_contribution_does_not_fall_back_to_random_values() {
+        let mut normalized = battle_of_type("ClanBattle", "clan").normalized;
+        let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+        assert!(!normalized.populate_match_contribution_with_tables(&tables));
+        assert!(normalized.players.iter().all(|player| player.match_contribution.is_none()));
+        assert!(normalized.match_contribution_version.is_none(), "a missing Clan table must not stamp MC as calculated");
     }
 
     /// The owner's MC as the listing reads it.
@@ -979,8 +1133,8 @@ mod tests {
         runtime().block_on(async {
             let pool = wows_toolkit_config::test_pool().await;
             let path = Path::new("G:/wows/replays/coop.wowsreplay");
-            let table = expected_values(100.0);
-            let source = store_rated_battle(&pool, path, Some(&table)).await;
+            let tables = PersonalRatingTables { random: Some(expected_values(100.0)), ranked: None, clan: None };
+            let source = store_rated_battle(&pool, path, Some(&tables)).await;
             let rated = listed_match_contribution(&pool, source, path).await;
             assert!(rated.is_some(), "the Random battle was rated");
 
@@ -993,7 +1147,7 @@ mod tests {
                 indexed_at: Timestamp::now(),
                 mode: IndexWriteMode::Incremental,
             };
-            store_battle(&pool, unrated, Some(&table), &stored).await.expect("the battle is written");
+            store_battle(&pool, unrated, Some(&tables), &stored).await.expect("the battle is written");
 
             assert_eq!(listed_match_contribution(&pool, source, path).await, None);
         });

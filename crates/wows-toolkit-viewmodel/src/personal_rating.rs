@@ -12,6 +12,7 @@ use wowsunpack::rating_scope::RatingScope;
 
 pub use wows_replay_insights::personal_rating::PersonalRatingCategory;
 pub use wows_replay_insights::personal_rating::PersonalRatingData;
+pub use wows_replay_insights::personal_rating::PersonalRatingTables;
 pub use wows_replay_insights::personal_rating::PersonalRatingResult;
 pub use wows_replay_insights::personal_rating::ShipBattleStats;
 
@@ -192,6 +193,50 @@ pub fn load_cached() -> Result<PersonalRatingData, ExpectedValuesError> {
     let mut data = PersonalRatingData::new();
     data.load_from_bytes(&bytes).map_err(InvalidExpectedValues::Parse)?;
     Ok(data)
+}
+
+/// Loads the locally generated Ranked and Clan Battles tables alongside the
+/// published Random table. The generated filenames are region-specific; this
+/// build intentionally reads the NA dataset only.
+pub fn load_mode_tables_cached() -> PersonalRatingTables {
+    fn load_file(path: PathBuf, metadata_path: PathBuf) -> Option<PersonalRatingData> {
+        let bytes = std::fs::read(path).ok()?;
+        validate_expected_values(&bytes).ok()?;
+        let mut table = PersonalRatingData::new();
+        table.load_from_bytes(&bytes).ok()?;
+        if let Ok(metadata) = std::fs::read(metadata_path) {
+            if let Err(err) = table.load_metadata_from_bytes(&metadata) {
+                tracing::warn!("expected-values metadata could not be parsed: {err}");
+            }
+        }
+        Some(table)
+    }
+
+    let mut random = load_cached().ok();
+    if let Some(table) = random.as_mut() {
+        // The published endpoint does not provide a sample count sidecar,
+        // but its source, region and battle mode are known by construction.
+        if let Err(err) = table.load_metadata_from_bytes(
+            br#"{"source":"wows_numbers","region":"na","mode":"random"}"#,
+        ) {
+            tracing::warn!("Random expected-values metadata could not be initialized: {err}");
+        }
+    }
+    let mut tables = PersonalRatingTables {
+        random,
+        ranked: None,
+        clan: None,
+    };
+    let base = wows_toolkit_config::storage_dir().unwrap_or_else(|| PathBuf::from("."));
+    tables.ranked = load_file(
+        base.join("expected_values_na_ranked.json"),
+        base.join("expected_values_na_ranked_metadata.json"),
+    );
+    tables.clan = load_file(
+        base.join("expected_values_na_clan_battles.json"),
+        base.join("expected_values_na_metadata.json"),
+    );
+    tables
 }
 
 #[cfg(test)]

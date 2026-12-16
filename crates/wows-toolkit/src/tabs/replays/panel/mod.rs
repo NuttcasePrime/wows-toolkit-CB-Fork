@@ -23,10 +23,13 @@ mod raw_json;
 pub(crate) mod tests;
 pub mod timeline;
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
 
 use jiff::Timestamp;
 use landaire_ui::FadeInProps;
@@ -38,8 +41,10 @@ use landaire_ui::TooltipProps;
 use landaire_ui::TooltipTriggerProps;
 use wows_core::pseudonym::NameDisplay;
 use wows_replays::analyzer::battle_controller::BattleResult;
+use wows_replay_insights::match_contribution::MatchContributionVersion;
 use wows_toolkit_config::ReplayExportFormat;
 use wows_toolkit_config::index::query;
+use wows_toolkit_replay_data::clan_battle_data::local_player_ship_history;
 use wows_toolkit_replay_data::columns::ReplayColumn;
 use wows_toolkit_replay_data::error::ReplayLoadError;
 use wows_toolkit_replay_data::load::LoadedGameData;
@@ -57,7 +62,7 @@ use wows_toolkit_replay_data::replay_dir::MissingBuild;
 use wows_toolkit_viewmodel::formatting::relative_age_text;
 use wows_toolkit_viewmodel::listing_row::listed_date_time;
 use wows_toolkit_viewmodel::personal_rating::BattleRating;
-use wows_toolkit_viewmodel::personal_rating::PersonalRatingData;
+use wows_toolkit_viewmodel::personal_rating::PersonalRatingTables;
 use wows_toolkit_viewmodel::replay_export::FlattenedVehicle;
 use wows_toolkit_viewmodel::replay_export::Match as ExportedMatch;
 use wows_toolkit_viewmodel::stats::PerGameStat;
@@ -684,7 +689,7 @@ fn edited_model(model: &ReplayReportModel, edit: impl FnOnce(&mut ReplayReportMo
 pub struct PanelSetup {
     pub path: PathBuf,
     pub columns: Vec<ReplayColumn>,
-    pub personal_rating: Option<Arc<PersonalRatingData>>,
+    pub personal_rating: Option<Arc<PersonalRatingTables>>,
 }
 
 /// One open replay.
@@ -699,7 +704,7 @@ pub fn ReplayPanel(
     columns: Option<Signal<Vec<ReplayColumn>, LocalStorage>>,
     /// The rating table, when it arrives after the panel opens.
     #[prop(into, optional)]
-    personal_rating: Option<Signal<Option<Arc<PersonalRatingData>>, LocalStorage>>,
+    personal_rating: Option<Signal<Option<Arc<PersonalRatingTables>>, LocalStorage>>,
 ) -> impl IntoView {
     install_stylesheet(SHEET, CSS);
     let services = Services::current();
@@ -733,6 +738,8 @@ pub fn ReplayPanel(
     let path = StoredValue::new(path);
     let columns_now = StoredValue::new(initial_columns);
     let rating_now = StoredValue::new(initial_rating);
+    let local_history_generation = Arc::new(AtomicU64::new(0));
+    let history_rating = personal_rating.clone();
     let events = StoredValue::new_local(events);
 
     // A read cut short with this view, and any asked for behind it, fall to the next view.
@@ -775,10 +782,22 @@ pub fn ReplayPanel(
             }
         });
     }
+    let history_generation = Arc::clone(&local_history_generation);
     follow(move |_| {
         let Some(loaded) = state.with(LoadState::loaded) else { return };
         load_twitch_candidates(services, owner.get_value(), loaded.model.clone());
         load_twitch_history(services, owner.get_value(), loaded.model.clone());
+        // Track the rating signal as well as the loaded replay. A table can
+        // arrive after the panel opens, in which case historical MC should
+        // be refreshed against that table's exact expected-values snapshot.
+        let rating = history_rating.as_ref().and_then(|signal| signal.get()).or_else(|| rating_now.get_value());
+        load_local_clan_history(
+            services,
+            owner.get_value(),
+            loaded.model.clone(),
+            rating,
+            Arc::clone(&history_generation),
+        );
     });
 
     let read = move |cause: Option<ReparseCause>| {
@@ -1014,7 +1033,7 @@ struct ApplyCx {
     /// The recording added for this read, dropped again if the read fails.
     trial: Option<PathBuf>,
     columns_now: StoredValue<Vec<ReplayColumn>>,
-    rating_now: StoredValue<Option<Arc<PersonalRatingData>>>,
+    rating_now: StoredValue<Option<Arc<PersonalRatingTables>>>,
     events: StoredValue<PanelEvents, LocalStorage>,
     shell: Shell,
     cause: Option<ReparseCause>,
@@ -1098,7 +1117,7 @@ fn announce_read(events: StoredValue<PanelEvents, LocalStorage>) {
 }
 
 /// Builds the loaded state from a parse.
-fn loaded_state(parsed: ParsedReplay, columns: Vec<ReplayColumn>, rating: Option<Arc<PersonalRatingData>>) -> Loaded {
+fn loaded_state(parsed: ParsedReplay, columns: Vec<ReplayColumn>, rating: Option<Arc<PersonalRatingTables>>) -> Loaded {
     let ParsedReplay {
         mut model,
         export,
@@ -1438,6 +1457,61 @@ fn load_twitch_history(services: Services, owner: Option<Owner>, model: ArcRwSig
         }
 
         model.update(|model| *model = edited_model(model, |model| model.populate_twitch_history(&history)));
+    });
+}
+
+/// Loads the local per-player Clan Battles history for every human in the replay.
+fn load_local_clan_history(
+    services: Services,
+    owner: Option<Owner>,
+    model: ArcRwSignal<Rc<ReplayReportModel>>,
+    rating: Option<Arc<PersonalRatingTables>>,
+    generation: Arc<AtomicU64>,
+) {
+    let request = generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(pool) = services.settings.pool() else { return };
+    let (keys, before_timestamp, scope) = model.with_untracked(|model| {
+        (
+            model.local_clan_history_keys(),
+            model.timestamp.to_string(),
+            model.rows.first().map(|row| row.rating_scope),
+        )
+    });
+    if keys.is_empty() { return; }
+    // Use the current formula revision even when this replay ended before
+    // MC could be calculated; historical MC remains useful in that case.
+    let mc_version = format!("{:?}", MatchContributionVersion::CURRENT);
+    let expected_values_timestamp = rating.as_deref()
+        .and_then(|tables| scope.and_then(|scope| tables.for_scope(scope)))
+        .and_then(|table| table.expected_values_timestamp());
+
+    spawn_in(owner, async move {
+        let found = services.on_tokio(async move {
+            let mut history = HashMap::new();
+            for (account_id, ship_id) in keys {
+                let record = local_player_ship_history(
+                    &pool, account_id, ship_id, Some("na"), &before_timestamp,
+                    Some(mc_version.as_str()), expected_values_timestamp,
+                ).await?;
+                history.insert((account_id, ship_id), record);
+            }
+            Ok::<_, sqlx::Error>(history)
+        }).await;
+        let history = match found {
+            Ok(Ok(history)) => history,
+            Ok(Err(err)) => {
+                tracing::warn!("replay panel: local Clan Battle history lookup failed: {err}");
+                return;
+            }
+            Err(err) => {
+                tracing::warn!("replay panel: local Clan Battle history lookup did not complete: {err}");
+                return;
+            }
+        };
+        if generation.load(Ordering::SeqCst) != request {
+            return;
+        }
+        model.update(|model| *model = edited_model(model, |model| model.populate_local_clan_history(&history)));
     });
 }
 

@@ -754,6 +754,7 @@ ui-replay-column-distance_traveled = Distance Traveled
 ui-replay-column-skills = Skills
 ui-replay-column-personal_rating = PR
 ui-replay-column-match_contribution = MC
+ui-replay-column-confidence = Confidence
 
 ## ui.rating
 ui-rating-personal_rating = Personal Rating
@@ -1179,6 +1180,7 @@ ui-stats-series_running = { $stat } (running)
 ui-stats-series_more = +{ $count } more
 ui-stats-mode_random = Random
 ui-stats-mode_ranked = Ranked
+ui-stats-mode_clan = Clan Battles
 ui-stats-mode_other = Other
 ui-stats-win_rate_rated_only = Win rate counts only Random and Ranked battles
 ui-stats-win_rate_breakdown_line = { $mode }: { $rate } (battles: { $battles })
